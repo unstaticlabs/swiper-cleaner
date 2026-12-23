@@ -1,6 +1,6 @@
 import { AntDesign } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   BackHandler,
@@ -55,8 +55,8 @@ const ConfigurationScreen = ({
   const [newShowReposts, setNewShowReposts] = useState(showReposts);
   const [newReviewInterval, setNewReviewInterval] = useState(reviewInterval);
 
-  const usernameInputRef = useRef<TextInput>(null);
-  const passwordInputRef = useRef<TextInput>(null);
+  const usernameInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordInputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     setNewUsername(username);
@@ -138,7 +138,7 @@ const ConfigurationScreen = ({
     <View style={styles.container}>
       <View style={styles.header}>
         <TouchableOpacity style={styles.backButton} onPress={handleBack} disabled={isLoading}>
-          <AntDesign name="arrowleft" size={24} color={colors.textSecondary} />
+          <AntDesign name="arrow-left" size={24} color={colors.textSecondary} />
           <Text style={styles.backButtonText}>Back</Text>
         </TouchableOpacity>
 

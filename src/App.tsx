@@ -1,7 +1,7 @@
 import type { AppBskyFeedDefs, AppBskyFeedPost } from '@atproto/api';
 import { AntDesign } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -58,7 +58,7 @@ const App = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
 
-  const ref = useRef<SwiperCardRefType>();
+  const ref = useRef<SwiperCardRefType>(undefined);
   const swipeMutex = useRef(new Mutex());
 
   const loadTriagedPosts = useCallback(async () => {
@@ -614,7 +614,7 @@ const App = () => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+      <StatusBar barStyle="dark-content" />
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           {!showConfig && deletionQueue.length > 0 ? (
@@ -713,7 +713,7 @@ const App = () => {
                 style={[styles.button, currentIndex === 0 && styles.buttonDisabled]}
                 onTap={() => currentIndex > 0 && handleButtonPress('reload')}>
                 <AntDesign
-                  name="reload1"
+                  name="reload"
                   size={ICON_SIZE}
                   color="white"
                   style={currentIndex === 0 ? styles.iconDisabled : undefined}
@@ -723,7 +723,7 @@ const App = () => {
                 <AntDesign name="close" size={ICON_SIZE} color="white" />
               </ActionButton>
               <ActionButton style={styles.button} onTap={() => handleButtonPress('snooze')}>
-                <AntDesign name="arrowdown" size={ICON_SIZE} color="white" />
+                <AntDesign name="arrow-down" size={ICON_SIZE} color="white" />
               </ActionButton>
               <ActionButton style={styles.button} onTap={() => handleButtonPress('keep')}>
                 <AntDesign name="retweet" size={ICON_SIZE} color="white" />
