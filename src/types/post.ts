@@ -1,19 +1,33 @@
-import type { AppBskyFeedPost } from '@atproto/api';
-import type { PostView } from '@atproto/api/dist/client/types/app/bsky/feed/defs';
-
-export type PostData = PostView & {
-  record: AppBskyFeedPost.Record;
-  cardUri: string;
-  isRepost?: boolean;
-  reply?: {
-    parent?: PostView;
-    root?: PostView;
-  };
+export type Author = {
+  name: string;
+  handle: string;
+  avatar?: string;
 };
-export type TriagedPostsMap = Map<string, string>; // <uri, timestamp>
 
-export type MemoizedCardProps = {
-  postData: PostData;
-  renderPostImage: (img: unknown, index: number) => React.ReactNode;
-  renderPostStats: (postData: PostData) => React.ReactNode;
+/** A post shown inside another one: the post it quotes or answers. */
+export type EmbeddedPost = {
+  author: Author;
+  text: string;
+  images: string[];
+  embedded?: EmbeddedPost;
+};
+
+/** A post or repost to review, the same for every network. */
+export type Post = EmbeddedPost & {
+  /** Names the card, so a decision about it can be remembered. */
+  key: string;
+  /** What the network needs to act on the post. */
+  ref: {
+    /** The post itself, never the repost. */
+    id: string;
+    cid?: string;
+    /** The user's own repost of it, when there is one. */
+    repostId?: string;
+  };
+  url: string;
+  createdAt: string;
+  replies: number;
+  reposts: number;
+  likes: number;
+  isRepost: boolean;
 };

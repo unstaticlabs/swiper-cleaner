@@ -1,11 +1,17 @@
 # Swiper Cleaner
 
-A React Native mobile app that helps BlueSky users efficiently manage their posts and reposts through a Tinder-like swiping interface.
-Built with Expo, this app enables quick review and cleanup of your BlueSky content.
+A mobile app to review your own posts and reposts on X and Bluesky, one card at a time: delete, keep, repost or snooze with a swipe.
+Built with React Native and Expo.
+
+<p>
+  <img src="docs/x.png" width="240" alt="A repost on X dragged to the left, under the word Delete" />
+  <img src="docs/bluesky.png" width="240" alt="A post on Bluesky" />
+  <img src="docs/settings.png" width="240" alt="The settings, with both accounts connected" />
+</p>
 
 ## Features
 
-- **Secure Authentication**: Direct connection to BlueSky using app passwords
+- **X and Bluesky**: connect one or both, and switch between them. Each has its own cards and its own posts to delete
 - **Intuitive Swipe Controls**:
   - 👈 Left: Delete post/repost
   - 👉 Right: Keep post (no action)
@@ -17,8 +23,8 @@ Built with Expo, this app enables quick review and cleanup of your BlueSky conte
   - Progress tracking across sessions
 - **Privacy-Focused**:
   - No backend server
-  - Direct API integration
-  - Local storage only
+  - The app talks directly to X and Bluesky
+  - Access is kept in the phone's keychain, and decisions on the phone
 - **Developer-Friendly**:
   - Ready-to-use Dev Container
   - Complete TypeScript support
@@ -26,9 +32,9 @@ Built with Expo, this app enables quick review and cleanup of your BlueSky conte
 
 ## Prerequisites
 
-- Node.js (version 18 or higher recommended)
+- Node.js 22.18 or higher
 - Docker (if using the Dev Container)
-- BlueSky account and app password
+- A Bluesky account and an app password, or an X account and an X developer account
 
 ## Running the App
 
@@ -50,6 +56,43 @@ Built with Expo, this app enables quick review and cleanup of your BlueSky conte
    yarn run ios      # For iOS (macOS only)
    ```
 
+## Connecting X
+
+X has no app passwords, and charges the developer account of the app for every post loaded, deleted or reposted. So you bring your own:
+
+1. Sign in to the [X developer console](https://console.x.com) with the account to review, and add credits.
+2. Create an app. In its authentication settings, choose "Native App", the "Read and write" permission, and `swipercleaner://callback` as the callback URL.
+3. Copy its Client ID into the settings of Swiper Cleaner. There is no secret to copy.
+
+To keep the bill low, the app remembers which posts it has already loaded, and only loads the new ones and those left to review. [Prices](https://docs.x.com/x-api/getting-started/pricing) are lower for your own posts when the same account owns the app.
+
+X only gives access to your 3,200 most recent posts, and allows 50 deletions and 50 reposts every 15 minutes. When a limit is reached, the posts left to delete stay in the queue.
+
+## Trying the App Without an Account
+
+`dev/networks.mjs` stands in for X and Bluesky on your computer, with made-up posts. It costs nothing and deletes nothing real.
+
+```bash
+node dev/networks.mjs
+```
+
+In another terminal:
+
+```bash
+EXPO_PUBLIC_X_SITE_URL=http://localhost:8094 \
+EXPO_PUBLIC_X_API_URL=http://localhost:8094 \
+EXPO_PUBLIC_BLUESKY_URL=http://localhost:8094 \
+yarn start
+```
+
+Use any Client ID for X. For Bluesky, use the handle `alice.test` and the app password `test-app-password`.
+
+## Tests
+
+```bash
+yarn test
+```
+
 ## Using the Dev Container
 
 This project includes a Dev Container configuration with:
@@ -70,11 +113,13 @@ For physical device testing over WiFi, see [.devcontainer/README.md](.devcontain
 ## Project Structure
 
 - `src/`
-  - `App.tsx` – Main application component
-  - `components/` – UI components (MemoizedCard, ActionButton, etc.)
-  - `services/` – BlueSky API integration
+  - `App.tsx` – Connected accounts, settings and the deck on screen
+  - `components/` – The deck, its cards and the settings
+  - `hooks/useDeck.ts` – The posts to review and what is decided about them
+  - `services/` – X and Bluesky behind the same interface (`network.ts`), and what the phone remembers
   - `styles/` – Styled components and theme
   - `types/` – TypeScript definitions
+- `dev/` – Local stand-in for X and Bluesky
 - `.devcontainer/` – Development environment configuration
 - `App.js` – Entry point
 

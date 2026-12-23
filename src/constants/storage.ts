@@ -1,16 +1,17 @@
+/** Names kept from the first version, when Bluesky was the only network, so nobody loses anything. */
 export const STORAGE_KEYS = {
-  USERNAME: '@bluesky_username',
-  APP_PASSWORD: '@bluesky_app_password',
-  SHOW_REPOSTS: '@bluesky_show_reposts',
-  TRIAGED_PREFIX: '@bluesky_triaged:',
+  BLUESKY_HANDLE: '@bluesky_username',
+  INCLUDE_REPOSTS: '@bluesky_show_reposts',
   REVIEW_INTERVAL: '@bluesky_review_interval',
+  DECISION_PREFIX: '@bluesky_triaged:',
+  X_SEEN_PREFIX: '@x_seen:',
 };
 
-export const SPRING_CONFIG = {
-  stiffness: 200,
-  damping: 15,
-  mass: 1,
-  overshootClamping: true,
-  restDisplacementThreshold: 0.01,
-  restSpeedThreshold: 0.01,
+/** Kept in the keychain, which refuses the "@" of the names above. */
+export const SECRET_KEYS = {
+  BLUESKY_APP_PASSWORD: 'bluesky_app_password',
+  X_SESSION: 'x_session',
 };
+
+/** Where the first version kept the app password. */
+export const OLD_APP_PASSWORD_KEY = '@bluesky_app_password';

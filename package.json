@@ -13,16 +13,21 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,md}\"",
     "prebuild": "expo prebuild",
-    "build:android": "expo prebuild && cd android && ./gradlew assembleRelease"
+    "build:android": "expo prebuild && cd android && ./gradlew assembleRelease",
+    "test": "node --test src/**/*.test.mjs"
   },
   "dependencies": {
     "@atproto/api": "^0.13.30",
+    "@atproto/xrpc": "^0.6.6",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-picker/picker": "2.11.4",
     "expo": "~58.1.5",
+    "expo-auth-session": "~58.0.21",
     "expo-crypto": "~58.0.9",
+    "expo-secure-store": "~58.0.4",
     "expo-status-bar": "~58.0.6",
+    "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -31,7 +36,6 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.13.3",
-    "rn-swiper-list": "^3.0.0",
     "typescript": "~6.0.3"
   },
   "devDependencies": {
