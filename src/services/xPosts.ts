@@ -50,6 +50,7 @@ export const TIMELINE_FIELDS = {
 
 /** A repost is named after the post it repeats, because X removes it by that id. */
 export const repostKey = (postId: string) => `x:repost:${postId}`;
+export const isRepostKey = (key: string) => key.startsWith(repostKey(''));
 
 const readText = (post: XPost) => {
   const full = post.note_post ?? post.note_tweet;

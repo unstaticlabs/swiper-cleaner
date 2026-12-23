@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import type { Decision } from '../hooks/useDeck';
+import type { Decision } from '../hooks/deckState';
 import { styles } from '../styles/app.styles';
 import { colors, theme } from '../styles/theme';
 import type { Post } from '../types/post';
@@ -74,15 +74,15 @@ type CardProps = {
 
 const Card = ({ post, isCurrent, decision, onDecide }: CardProps) => {
   const isWaiting = !isCurrent && !decision;
-  const x = useSharedValue(placeOf(decision).x);
-  const y = useSharedValue(placeOf(decision).y);
+  const place = placeOf(decision);
+  const x = useSharedValue(place.x);
+  const y = useSharedValue(place.y);
   const scale = useSharedValue(isWaiting ? 0.95 : 1);
 
   useEffect(() => {
-    const place = placeOf(decision);
     x.set(withSpring(place.x, SPRING));
     y.set(withSpring(place.y, SPRING));
-  }, [decision, x, y]);
+  }, [place.x, place.y, x, y]);
 
   useEffect(() => {
     scale.set(withTiming(isWaiting ? 0.95 : 1));
@@ -95,11 +95,12 @@ const Card = ({ post, isCurrent, decision, onDecide }: CardProps) => {
     },
     onDeactivate: ({ canceled }) => {
       const drag = readDrag(x.get(), y.get());
-      if (drag.progress === 1 && !canceled) {
+      // A button may have decided about this card under the finger.
+      if (drag.progress === 1 && !canceled && !decision) {
         scheduleOnRN(onDecide, drag.decision);
       } else {
-        x.set(withSpring(0, SPRING));
-        y.set(withSpring(0, SPRING));
+        x.set(withSpring(place.x, SPRING));
+        y.set(withSpring(place.y, SPRING));
       }
     },
   });
@@ -135,7 +136,7 @@ type CardStackProps = {
   posts: Post[];
   /** What was decided for the first posts. The next one is the current card. */
   decisions: Decision[];
-  onDecide: (decision: Decision) => void;
+  onDecide: (decision: Decision, place: number) => void;
 };
 
 export const CardStack = ({ posts, decisions, onDecide }: CardStackProps) => {
@@ -148,11 +149,11 @@ export const CardStack = ({ posts, decisions, onDecide }: CardStackProps) => {
         .map((post, i) => (
           <Card
             // A snoozed post is there twice, so its place tells the cards apart.
-            key={`${first + i}:${post.key}`}
+            key={`${first + i}:${post.ref.id}`}
             post={post}
             isCurrent={first + i === current}
             decision={decisions[first + i]}
-            onDecide={onDecide}
+            onDecide={decision => onDecide(decision, first + i)}
           />
         ))
         .reverse()}

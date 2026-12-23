@@ -98,7 +98,18 @@ test('shows a post again when its review interval is over', () => {
   reviewed.delete('x:4');
   x.read = 0;
   assert.deepEqual(reviewAll(x, seen, reviewed).shown, [4]);
-  assert.equal(x.read, 3);
+  assert.equal(x.read, 1);
+});
+
+test('reads only the posts left to review among the others', () => {
+  const x = account(...Array.from({ length: 300 }, (_, i) => i + 1));
+  const reviewed = new Set();
+  const { seen } = reviewAll(x, [], reviewed, { size: 30 });
+  const left = [290, 260, 259, 200, 150, 120, 90, 60, 30, 1];
+  for (const id of left) reviewed.delete(`x:${id}`);
+  x.read = 0;
+  assert.deepEqual(reviewAll(x, seen, reviewed, { size: 30 }).shown, left);
+  assert.equal(x.read, left.length);
 });
 
 test('forgets the posts deleted somewhere else', () => {
@@ -121,6 +132,34 @@ test('forgets the posts deleted somewhere else', () => {
 test('compares ids of different lengths', () => {
   const x = account(99, 100, 1000);
   assert.deepEqual(reviewAll(x, [], new Set(), { size: 1 }).shown, [1000, 100, 99]);
+});
+
+test('never misses, repeats or pays twice for a post, whatever happens between sessions', () => {
+  let state = 1;
+  const random = max => {
+    state = (state * 48271) % 2147483647;
+    return state % max;
+  };
+  for (let run = 0; run < 300; run++) {
+    const x = account(...Array.from({ length: random(40) }, (_, i) => i + 1));
+    const reviewed = new Set();
+    let seen = [];
+    let nextId = 100;
+    for (let session = 0; session < 8; session++) {
+      for (let i = random(12); i > 0; i--) x.ids.push(nextId++);
+      x.ids = x.ids.filter(() => random(10) > 0);
+      for (const key of [...reviewed]) if (random(15) === 0) reviewed.delete(key);
+
+      const left = x.ids.filter(id => !reviewed.has(`x:${id}`)).sort((a, b) => b - a);
+      const count = random(3) === 0 ? Infinity : random(10);
+      x.read = 0;
+      const result = review(x, seen, reviewed, { count, size: 1 + random(6) });
+      ({ seen } = result);
+      assert.deepEqual(result.shown, left.slice(0, result.shown.length));
+      if (count === Infinity) assert.equal(result.shown.length, left.length);
+      assert.equal(x.read, result.shown.length);
+    }
+  }
 });
 
 test('ends on an account without posts', () => {

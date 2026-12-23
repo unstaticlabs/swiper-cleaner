@@ -99,7 +99,7 @@ const X_FIELDS = {
 const isAliceEntry = post => post.author_id === '1';
 
 const xTimeline = query => {
-  const allowed = [...Object.keys(X_FIELDS), 'max_results', 'since_id', 'until_id', 'exclude'];
+  const allowed = [...Object.keys(X_FIELDS), 'max_results', 'since_id', 'until_id'];
   for (const [name, value] of query) {
     const known = X_FIELDS[name]?.split(',');
     if (!allowed.includes(name) || value.split(',').some(item => known && !known.includes(item))) {
@@ -114,7 +114,6 @@ const xTimeline = query => {
   const found = [...x.posts.values()]
     .filter(isAliceEntry)
     .filter(({ id }) => BigInt(id) > since && BigInt(id) < until)
-    .filter(post => query.get('exclude') !== 'retweets' || !post.referenced_posts)
     .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? 1 : -1));
   const page = found.slice(0, size);
   bill.read += page.length;
@@ -228,11 +227,15 @@ const xWrite = (method, path, body) => {
 };
 
 const answerX = (method, { pathname, searchParams }, headers, body) => {
-  if (pathname === '/2/oauth2/token') return xToken(new URLSearchParams(body));
+  const outage = [503, { title: 'Service Unavailable', status: 503 }];
+  if (pathname === '/2/oauth2/token') {
+    return x.isDown ? outage : xToken(new URLSearchParams(body));
+  }
   if (pathname === '/2/oauth2/revoke') return [200, { revoked: true }];
   if (headers.authorization !== `Bearer ${x.access}`) {
     return [401, { title: 'Unauthorized', status: 401, detail: 'Unauthorized' }];
   }
+  if (x.isDown) return outage;
   if (pathname === '/2/users/me') return [200, { data: users[1] }];
   if (method === 'GET' && pathname === '/2/users/1/tweets') return xTimeline(searchParams);
   if (method !== 'GET') return xWrite(method, pathname, body && JSON.parse(body));
@@ -354,9 +357,11 @@ createServer(async (request, response) => {
   }
   // Ends the access token now, instead of in two hours.
   if (url.pathname === '/expire') x.access = '';
+  // X stops answering, or answers again.
+  if (url.pathname === '/down') x.isDown = !x.isDown;
 
   const [status, answer, headers] =
-    url.pathname === '/expire'
+    url.pathname === '/expire' || url.pathname === '/down'
       ? [200, {}]
       : url.pathname.startsWith('/xrpc/')
         ? answerBluesky(url.pathname.slice(6), url.searchParams, body && JSON.parse(body))
@@ -365,7 +370,7 @@ createServer(async (request, response) => {
     .writeHead(status, { 'Content-Type': 'application/json', ...headers })
     .end(JSON.stringify(answer));
 
-  const range = ['since_id', 'until_id', 'exclude', 'cursor']
+  const range = ['since_id', 'until_id', 'cursor']
     .flatMap(name => (url.searchParams.has(name) ? `${name}=${url.searchParams.get(name)}` : []))
     .join(' ');
   console.log(status, request.method, url.pathname, range, `X bill: ${JSON.stringify(bill)}`);

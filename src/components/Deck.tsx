@@ -30,6 +30,7 @@ type DeckProps = {
   network: Network;
   includeReposts: boolean;
   round: number;
+  review: number;
   isVisible: boolean;
   tabs: ReactNode;
   onOpenSettings: () => void;
@@ -40,12 +41,13 @@ export const Deck = ({
   network,
   includeReposts,
   round,
+  review,
   isVisible,
   tabs,
   onOpenSettings,
   onReconnect,
 }: DeckProps) => {
-  const deck = useDeck(network, includeReposts, round);
+  const deck = useDeck(network, { includeReposts, round, review });
   const { posts, current, toDelete, isDeleting, error } = deck;
   const hasCards = current < posts.length;
   const isDone = !hasCards && !deck.isLoading && !error;

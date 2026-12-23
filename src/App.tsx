@@ -49,6 +49,7 @@ const App = () => {
   const [applied, setApplied] = useState(DEFAULT_SETTINGS);
   const [selected, setSelected] = useState<NetworkId>('bluesky');
   const [opened, setOpened] = useState<NetworkId[]>([]);
+  const [review, setReview] = useState(0);
   const [rounds, setRounds] = useState<Record<NetworkId, number>>({ x: 0, bluesky: 0 });
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [reconnecting, setReconnecting] = useState<NetworkId | null>(null);
@@ -90,14 +91,17 @@ const App = () => {
     const { includeReposts, reviewInterval } = settings;
     const isChanged =
       includeReposts !== applied.includeReposts || reviewInterval !== applied.reviewInterval;
-    if (reviewAgain) await forgetAllDecisions();
+    if (reviewAgain) {
+      await forgetAllDecisions();
+      setReview(review + 1);
+    }
     if (isChanged) {
       await AsyncStorage.setItem(STORAGE_KEYS.INCLUDE_REPOSTS, String(includeReposts));
       await AsyncStorage.setItem(STORAGE_KEYS.REVIEW_INTERVAL, String(reviewInterval));
       await loadDecisions(reviewInterval);
       setApplied(settings);
+      restart('x', 'bluesky');
     }
-    if (isChanged || reviewAgain) restart('x', 'bluesky');
     setIsSettingsOpen(false);
   };
 
@@ -132,9 +136,11 @@ const App = () => {
             .filter(({ id }) => id === active?.id || opened.includes(id))
             .map(network => (
               <Deck
-                key={network.id}
+                // Another account has its own cards and its own posts to delete.
+                key={`${network.id}:${accounts?.[network.id]}`}
                 network={network}
                 includeReposts={applied.includeReposts}
+                review={review}
                 round={rounds[network.id]}
                 isVisible={network === active && !showsSettings}
                 tabs={<NetworkTabs networks={connected} selected={network.id} onSelect={select} />}

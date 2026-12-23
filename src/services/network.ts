@@ -11,6 +11,9 @@ export type LoadOptions = {
 
 export type LoadedPosts = { posts: Post[]; hasMore: boolean };
 
+/** A repost just made: the key of its card, and what the network needs to remove it. */
+export type Repost = { key: string; repostId?: string };
+
 /** What the app needs from a social network. */
 export interface Network {
   readonly id: NetworkId;
@@ -22,8 +25,8 @@ export interface Network {
   loadPosts(options: LoadOptions): Promise<LoadedPosts>;
   /** Deletes a post, or takes a repost back. */
   remove(post: Post): Promise<void>;
-  /** Reposts now, and returns the keys of the cards this adds to the account. */
-  repost(post: Post): Promise<string[]>;
+  /** Reposts now. An earlier repost of the same post is removed first. */
+  repost(post: Post): Promise<Repost>;
 }
 
 /**
@@ -49,6 +52,12 @@ export const unreachable = (network: string) =>
     'blocked',
     `${network} can't be reached. Check your connection or try again later.`,
   );
+
+/** Says that the earlier repost can't be brought back when the new one fails. */
+export const notRepostedAgain = (error: unknown) => {
+  const { reason, message } = toNetworkError(error);
+  return new NetworkError(reason, `${message} Any earlier repost of it is already removed.`);
+};
 
 /** `resetAt` is a Unix time in seconds, as both networks send it. */
 export const rateLimited = (network: string, resetAt: number) => {

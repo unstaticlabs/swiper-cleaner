@@ -5,6 +5,7 @@ import {
   refreshAsync,
   revokeAsync,
   TokenError,
+  type TokenResponse,
 } from 'expo-auth-session';
 import { SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
 import type { Post } from '../types/post';
@@ -12,12 +13,19 @@ import {
   type LoadOptions,
   type Network,
   NetworkError,
-  type NetworkErrorReason,
+  notRepostedAgain,
   rateLimited,
   unreachable,
 } from './network';
 import { secrets } from './secrets';
-import { repostKey, TIMELINE_FIELDS, toPosts, type XTimelinePage, type XUser } from './xPosts';
+import {
+  isRepostKey,
+  repostKey,
+  TIMELINE_FIELDS,
+  toPosts,
+  type XTimelinePage,
+  type XUser,
+} from './xPosts';
 import { mergeSeen, nextRange, type Range, type SeenPost } from './xTimeline';
 
 const SITE = process.env.EXPO_PUBLIC_X_SITE_URL ?? 'https://x.com';
@@ -79,19 +87,18 @@ export class XNetwork implements Network {
     }
     if (result.type !== 'success') return null;
 
-    const tokens = await exchangeCodeAsync(
-      {
-        clientId,
-        code: result.params.code ?? '',
-        redirectUri: X_CALLBACK_URL,
-        extraParams: { code_verifier: request.codeVerifier ?? '' },
-      },
-      endpoints,
-    ).catch(error => {
-      throw error instanceof TokenError
-        ? new NetworkError('failed', error.message)
-        : unreachable(this.name);
-    });
+    const tokens = await this.readTokens(
+      exchangeCodeAsync(
+        {
+          clientId,
+          code: result.params.code ?? '',
+          redirectUri: X_CALLBACK_URL,
+          extraParams: { code_verifier: request.codeVerifier ?? '' },
+        },
+        endpoints,
+      ),
+      refusal => new NetworkError('failed', refusal.message),
+    );
     this.session = {
       clientId,
       accessToken: tokens.accessToken,
@@ -114,10 +121,6 @@ export class XNetwork implements Network {
     this.session = null;
     await secrets.removeItem(SECRET_KEYS.X_SESSION);
     if (!session) return;
-    await AsyncStorage.multiRemove([
-      this.seenStorageKey(session.userId, true),
-      this.seenStorageKey(session.userId, false),
-    ]);
     // The account is already disconnected here, so X being unreachable changes nothing.
     await revokeAsync(
       { clientId: session.clientId, token: session.refreshToken ?? session.accessToken },
@@ -126,7 +129,9 @@ export class XNetwork implements Network {
   }
 
   async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
-    const storageKey = this.seenStorageKey(this.session?.userId ?? '', includeReposts);
+    const storageKey = STORAGE_KEYS.X_SEEN_PREFIX + (this.session?.userId ?? '');
+    // Reposts are loaded even when they are not shown: showing them later costs nothing more.
+    const isDone = (key: string) => isReviewed(key) || (!includeReposts && isRepostKey(key));
     if (restart) {
       const stored = await AsyncStorage.getItem(storageKey);
       this.seen = stored ? (JSON.parse(stored) as SeenPost[]) : [];
@@ -134,10 +139,10 @@ export class XNetwork implements Network {
     }
 
     for (;;) {
-      const range = nextRange(this.seen, isReviewed, this.position);
+      const range = nextRange(this.seen, isDone, this.position);
       if (!range) return { posts: [], hasMore: false };
 
-      const { entries, hasMore } = await this.fetchPosts(range, includeReposts);
+      const { entries, hasMore } = await this.fetchPosts(range);
       const page = entries.map(({ id, post }) => ({ id, key: post.key }));
       this.seen = mergeSeen(this.seen, range, page, hasMore);
       await AsyncStorage.setItem(storageKey, JSON.stringify(this.seen));
@@ -145,7 +150,7 @@ export class XNetwork implements Network {
       this.position = page.at(-1)?.id ?? range.until ?? range.since;
       if (this.position === undefined) return { posts: [], hasMore: false };
 
-      const posts = entries.map(({ post }) => post).filter(post => !isReviewed(post.key));
+      const posts = entries.map(({ post }) => post).filter(post => !isDone(post.key));
       if (posts.length > 0) return { posts, hasMore: true };
     }
   }
@@ -154,7 +159,13 @@ export class XNetwork implements Network {
     if (post.isRepost) {
       await this.removeRepost(post.ref.id);
     } else {
-      await this.request('DELETE', `/2/tweets/${post.ref.id}`);
+      const { data } = await this.request<{ data?: { deleted?: boolean } }>(
+        'DELETE',
+        `/2/tweets/${post.ref.id}`,
+      );
+      if (data?.deleted === false) {
+        throw new NetworkError('failed', 'X did not delete a post.');
+      }
     }
   }
 
@@ -165,19 +176,17 @@ export class XNetwork implements Network {
     });
     await this.request('POST', `/2/users/${this.session?.userId}/retweets`, {
       body: { tweet_id: post.ref.id },
+    }).catch(error => {
+      throw notRepostedAgain(error);
     });
-    return [repostKey(post.ref.id)];
+    return { key: repostKey(post.ref.id) };
   }
 
   private removeRepost(postId: string) {
     return this.request('DELETE', `/2/users/${this.session?.userId}/retweets/${postId}`);
   }
 
-  private seenStorageKey(userId: string, includeReposts: boolean) {
-    return `${STORAGE_KEYS.X_SEEN_PREFIX}${userId}:${includeReposts ? 'all' : 'posts'}`;
-  }
-
-  private async fetchPosts({ since, until }: Range, includeReposts: boolean) {
+  private async fetchPosts({ since, until }: Range) {
     const page = await this.request<XTimelinePage>(
       'GET',
       `/2/users/${this.session?.userId}/tweets`,
@@ -187,7 +196,6 @@ export class XNetwork implements Network {
           max_results: String(PAGE_SIZE),
           ...(since && { since_id: since }),
           ...(until && { until_id: until }),
-          ...(!includeReposts && { exclude: 'retweets' }),
         },
       },
     );
@@ -233,6 +241,7 @@ export class XNetwork implements Network {
     if (response.status === 429) {
       return rateLimited(this.name, Number(response.headers.get('x-rate-limit-reset')));
     }
+    if (response.status >= 500) return unreachable(this.name);
     const problem = (await response.json().catch(() => ({}))) as Problem;
     if (response.status === 402 || problem.type?.endsWith('/credits-depleted')) {
       return new NetworkError(
@@ -242,10 +251,8 @@ export class XNetwork implements Network {
     }
     // A refusal about the app itself will be the same for every post.
     const isAboutApp = /\/(client-forbidden|missing-scopes|spend-cap-reached|usage-capped)$/;
-    const reason: NetworkErrorReason =
-      response.status >= 500 || isAboutApp.test(problem.type ?? '') ? 'blocked' : 'failed';
     return new NetworkError(
-      reason,
+      isAboutApp.test(problem.type ?? '') ? 'blocked' : 'failed',
       problem.detail ?? problem.title ?? `X answered with error ${response.status}.`,
     );
   }
@@ -262,13 +269,26 @@ export class XNetwork implements Network {
   private async renewTokens() {
     const { clientId, refreshToken } = this.session ?? {};
     if (!clientId || !refreshToken) throw disconnected();
-    const tokens = await refreshAsync({ clientId, refreshToken }, endpoints).catch(error => {
-      throw error instanceof TokenError ? disconnected() : unreachable(this.name);
-    });
+    const tokens = await this.readTokens(
+      refreshAsync({ clientId, refreshToken }, endpoints),
+      disconnected,
+    );
     await this.save({
       accessToken: tokens.accessToken,
       refreshToken: tokens.refreshToken ?? refreshToken,
     });
+  }
+
+  /** An answer without a token means that X has a problem, unless it says it refuses. */
+  private async readTokens(
+    answer: Promise<TokenResponse>,
+    onRefused: (refusal: TokenError) => NetworkError,
+  ) {
+    const tokens = await answer.catch(error => {
+      throw error instanceof TokenError ? onRefused(error) : unreachable(this.name);
+    });
+    if (!tokens.accessToken) throw unreachable(this.name);
+    return tokens;
   }
 
   private async save(changes: Partial<Session>) {

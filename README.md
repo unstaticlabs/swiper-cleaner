@@ -87,6 +87,8 @@ yarn start
 
 Use any Client ID for X. For Bluesky, use the handle `alice.test` and the app password `test-app-password`.
 
+It prints each request and what X would charge. Open `http://localhost:8094/expire` to end the access to X early, and `http://localhost:8094/down` to stop X, then to start it again.
+
 ## Tests
 
 ```bash
@@ -115,7 +117,7 @@ For physical device testing over WiFi, see [.devcontainer/README.md](.devcontain
 - `src/`
   - `App.tsx` – Connected accounts, settings and the deck on screen
   - `components/` – The deck, its cards and the settings
-  - `hooks/useDeck.ts` – The posts to review and what is decided about them
+  - `hooks/` – The posts to review and what is decided about them
   - `services/` – X and Bluesky behind the same interface (`network.ts`), and what the phone remembers
   - `styles/` – Styled components and theme
   - `types/` – TypeScript definitions

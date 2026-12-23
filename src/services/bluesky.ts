@@ -4,7 +4,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OLD_APP_PASSWORD_KEY, SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
 import type { Post } from '../types/post';
 import { toPost } from './blueskyPosts';
-import { type LoadOptions, type Network, NetworkError, rateLimited, unreachable } from './network';
+import {
+  type LoadOptions,
+  type Network,
+  NetworkError,
+  notRepostedAgain,
+  rateLimited,
+  unreachable,
+} from './network';
 import { secrets } from './secrets';
 
 const SERVICE = process.env.EXPO_PUBLIC_BLUESKY_URL ?? 'https://bsky.social';
@@ -78,8 +85,12 @@ export class BlueskyNetwork implements Network {
     const { id, cid = '', repostId } = post.ref;
     // Bluesky keeps the place of the first repost, so it goes before the new one.
     if (repostId) await this.run(() => this.agent.deleteRepost(repostId));
-    const { uri } = await this.run(() => this.agent.repost(id, cid));
-    return [uri.toLowerCase()];
+    try {
+      const { uri } = await this.run(() => this.agent.repost(id, cid));
+      return { key: uri.toLowerCase(), repostId: uri };
+    } catch (error) {
+      throw repostId ? notRepostedAgain(error) : error;
+    }
   }
 
   /** Signs in the first time only: Bluesky allows few sign-ins a day. */

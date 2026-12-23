@@ -26,17 +26,18 @@ export function nextRange(
   isReviewed: (key: string) => boolean,
   position?: string,
 ): Range | null {
-  if (position === undefined) {
-    const newest = seen[0];
-    return newest && isReviewed(newest.key) ? { since: newest.id } : {};
-  }
+  // Stops at the next post already reviewed, not to pay for it again.
+  const sinceReviewed = (from: number) => seen.slice(from).find(({ key }) => isReviewed(key))?.id;
+
+  if (position === undefined) return { since: sinceReviewed(0) };
 
   const start = seen.findLastIndex(post => !isOlder(post.id, position));
   for (let i = Math.max(start, 0); i < seen.length; i++) {
     const post = seen[i]!;
     const older = seen[i + 1];
-    if (post.gap) return { until: post.id, since: older?.id };
-    if (older && !isReviewed(older.key)) return { until: post.id };
+    if (post.gap || (older && !isReviewed(older.key))) {
+      return { until: post.id, since: sinceReviewed(i + 1) };
+    }
   }
   return null;
 }
