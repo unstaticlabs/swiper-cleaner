@@ -130,7 +130,7 @@ export class XNetwork implements Network {
 
   async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
     const storageKey = STORAGE_KEYS.X_SEEN_PREFIX + (this.session?.userId ?? '');
-    // Reposts are loaded even when they are not shown: showing them later costs nothing more.
+    // Reposts are loaded once even when they are not shown, so the list of posts has no holes.
     const isDone = (key: string) => isReviewed(key) || (!includeReposts && isRepostKey(key));
     if (restart) {
       const stored = await AsyncStorage.getItem(storageKey);

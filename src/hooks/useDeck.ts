@@ -31,6 +31,7 @@ export function useDeck(network: Network, { includeReposts, round, review }: Dec
   const [hasMore, setHasMore] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [reposting, setReposting] = useState(0);
   const [error, setError] = useState<NetworkError | null>(null);
 
   // A network answers late: by then only this one is up to date.
@@ -86,20 +87,20 @@ export function useDeck(network: Network, { includeReposts, round, review }: Dec
       if (decision === 'keep') await markReviewed(post.key);
       if (decision !== 'repost') return;
 
-      const isUndone = () =>
-        latest.current.decisions.length <= place &&
-        latest.current.posts[place]?.ref.id === post.ref.id;
+      setReposting(count => count + 1);
       try {
         const repost = await network.repost(post);
         update(shown => followRepost(shown, post, repost));
-        if (!isUndone()) await markReviewed(post.key, repost.key);
+        await markReviewed(post.key, repost.key);
       } catch (failure) {
         update(shown => ({
-          ...(isUndone() ? shown : showLater(shown, post)),
+          // When the review started again meanwhile, the post is already back.
+          ...(shown.decisions.length > place ? showLater(shown, post) : shown),
           toDelete: [...shown.toDelete, ...unqueued],
         }));
         Alert.alert('This post is not reposted', toNetworkError(failure).message);
       }
+      setReposting(count => count - 1);
     },
     [network, update],
   );
@@ -137,7 +138,8 @@ export function useDeck(network: Network, { includeReposts, round, review }: Dec
   return {
     ...deck,
     current: deck.decisions.length,
-    canUndo: deck.decisions.length > deck.undoLimit,
+    // Until the network answers, nobody knows which repost there is to undo.
+    canUndo: reposting === 0 && deck.decisions.length > deck.undoLimit,
     isLoading,
     isDeleting,
     error,

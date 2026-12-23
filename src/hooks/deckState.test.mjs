@@ -36,13 +36,6 @@ test('deletes the new repost, not the earlier one, after repost, undo and delete
   assert.deepEqual(deck.toDelete, [repost('a', 'repost2')]);
 });
 
-test('follows the new repost when it is made after undo and delete', () => {
-  const card = repost('a', 'repost1');
-  let deck = decide(undo(decide(deckOf(card), 'repost')), 'delete');
-  deck = followRepost(deck, card, { key: 'repost2', repostId: 'repost2' });
-  assert.deepEqual(deck.toDelete, [repost('a', 'repost2')]);
-});
-
 test('no longer deletes the earlier repost of a post reposted since', () => {
   const [earlier, original] = [repost('a', 'repost1'), post('a')];
   let deck = decide(deckOf(earlier, post('b'), original), 'delete');

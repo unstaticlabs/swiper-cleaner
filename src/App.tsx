@@ -91,10 +91,7 @@ const App = () => {
     const { includeReposts, reviewInterval } = settings;
     const isChanged =
       includeReposts !== applied.includeReposts || reviewInterval !== applied.reviewInterval;
-    if (reviewAgain) {
-      await forgetAllDecisions();
-      setReview(review + 1);
-    }
+    if (reviewAgain) await forgetAllDecisions();
     if (isChanged) {
       await AsyncStorage.setItem(STORAGE_KEYS.INCLUDE_REPOSTS, String(includeReposts));
       await AsyncStorage.setItem(STORAGE_KEYS.REVIEW_INTERVAL, String(reviewInterval));
@@ -102,6 +99,7 @@ const App = () => {
       setApplied(settings);
       restart('x', 'bluesky');
     }
+    if (reviewAgain) setReview(review + 1);
     setIsSettingsOpen(false);
   };
 
