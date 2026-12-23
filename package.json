@@ -43,7 +43,7 @@
     "@types/react": "~19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.59.0",
     "@typescript-eslint/parser": "^8.59.0",
-    "create-expo-app": "^2.1.1",
+    "create-expo-app": "^5.0.0",
     "eas-cli": "^14.5.0",
     "eslint": "^8.56.0",
     "eslint-config-prettier": "^10.0.1",
