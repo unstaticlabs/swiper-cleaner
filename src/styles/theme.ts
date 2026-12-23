@@ -39,6 +39,7 @@ export const theme = {
   colors: {
     primary: '#693a9d',
     secondary: '#5FA0EE',
+    bluesky: '#0085FF',
     danger: '#EE4A4A',
 
     textPrimary: '#1E293B',
@@ -109,3 +110,5 @@ export const theme = {
     overlay: 0.95,
   },
 };
+
+export const { colors } = theme;

@@ -1,175 +1,136 @@
 import { AtpAgent } from '@atproto/api';
+import { XRPCError, XRPCInvalidResponseError } from '@atproto/xrpc';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { OLD_APP_PASSWORD_KEY, SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
+import type { Post } from '../types/post';
+import { toPost } from './blueskyPosts';
+import {
+  type LoadOptions,
+  type Network,
+  NetworkError,
+  notRepostedAgain,
+  rateLimited,
+  unreachable,
+} from './network';
+import { secrets } from './secrets';
 
-interface RateLimitState {
-  points: number;
-  lastReset: Date;
-  requestCount: number;
-  requestTimestamps: number[];
-}
+const SERVICE = process.env.EXPO_PUBLIC_BLUESKY_URL ?? 'https://bsky.social';
+const PAGE_SIZE = 30;
 
-export class BlueSkyService {
-  private readonly agent: AtpAgent;
-  private currentCursor: string | undefined;
-  private readonly rateLimitState: RateLimitState;
-  private readonly MAX_REQUESTS_PER_5_MIN = 3000;
-  private readonly POINTS_PER_OPERATION = {
-    CREATE: 3,
-    UPDATE: 2,
-    DELETE: 1,
-  };
+type Credentials = { handle: string; appPassword: string };
 
-  constructor() {
-    console.debug('[BlueSky] Initializing service');
-    this.agent = new AtpAgent({ service: 'https://bsky.social' });
-    this.currentCursor = undefined;
-    this.rateLimitState = {
-      points: 0,
-      lastReset: new Date(),
-      requestCount: 0,
-      requestTimestamps: [],
-    };
+export class BlueskyNetwork implements Network {
+  readonly id = 'bluesky';
+  readonly name = 'Bluesky';
+
+  private readonly agent = new AtpAgent({ service: SERVICE });
+  private credentials: Credentials | null = null;
+  private cursor: string | undefined;
+
+  async restore() {
+    const handle = await AsyncStorage.getItem(STORAGE_KEYS.BLUESKY_HANDLE);
+    const appPassword = await this.restorePassword();
+    this.credentials = handle && appPassword ? { handle, appPassword } : null;
+    return this.credentials?.handle ?? null;
   }
 
-  private async checkRateLimit(operationType: keyof typeof this.POINTS_PER_OPERATION = 'CREATE') {
-    const now = Date.now();
-    const fiveMinutesAgo = now - 5 * 60 * 1000;
-    const points = this.POINTS_PER_OPERATION[operationType];
-
-    // Add points to current total
-    this.rateLimitState.points += points;
-
-    // Reset points if last reset was over an hour ago
-    if (now - this.rateLimitState.lastReset.getTime() > 60 * 60 * 1000) {
-      this.rateLimitState.points = points;
-      this.rateLimitState.lastReset = new Date();
+  async connect(handle: string, appPassword: string) {
+    try {
+      await this.agent.login({ identifier: handle, password: appPassword });
+    } catch (error) {
+      throw error instanceof XRPCError && error.status === 401
+        ? new NetworkError('failed', 'This handle and app password do not match.')
+        : this.toNetworkError(error);
     }
+    await AsyncStorage.setItem(STORAGE_KEYS.BLUESKY_HANDLE, handle);
+    await secrets.setItem(SECRET_KEYS.BLUESKY_APP_PASSWORD, appPassword);
+    this.credentials = { handle, appPassword };
+    return handle;
+  }
 
-    // Check hourly point limit (5000)
-    if (this.rateLimitState.points >= 5000) {
-      const waitTime = 60 * 60 * 1000 - (now - this.rateLimitState.lastReset.getTime());
-      if (waitTime > 0) {
-        await new Promise(resolve => setTimeout(resolve, waitTime));
-        this.rateLimitState.points = points;
-        this.rateLimitState.lastReset = new Date();
-      }
+  async disconnect() {
+    this.credentials = null;
+    await AsyncStorage.removeItem(STORAGE_KEYS.BLUESKY_HANDLE);
+    await secrets.removeItem(SECRET_KEYS.BLUESKY_APP_PASSWORD);
+    await this.agent.logout().catch(() => undefined);
+  }
+
+  async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
+    if (restart) this.cursor = undefined;
+    for (;;) {
+      const { data } = await this.run(() =>
+        this.agent.getAuthorFeed({
+          actor: this.agent.session?.did ?? '',
+          cursor: this.cursor,
+          limit: PAGE_SIZE,
+        }),
+      );
+      this.cursor = data.cursor;
+      const posts = data.feed
+        .map(toPost)
+        .filter(post => (includeReposts || !post.isRepost) && !isReviewed(post.key));
+      if (posts.length > 0 || !data.cursor) return { posts, hasMore: !!data.cursor };
     }
+  }
 
-    // Existing request count logic...
-    this.rateLimitState.requestTimestamps = this.rateLimitState.requestTimestamps.filter(
-      timestamp => timestamp > fiveMinutesAgo,
+  async remove(post: Post) {
+    await this.run(() =>
+      post.isRepost
+        ? this.agent.deleteRepost(post.ref.repostId ?? '')
+        : this.agent.deletePost(post.ref.id),
     );
+  }
 
-    // Check if we're approaching the rate limit
-    if (this.rateLimitState.requestTimestamps.length >= this.MAX_REQUESTS_PER_5_MIN - 1) {
-      const oldestTimestamp = this.rateLimitState.requestTimestamps[0] ?? now;
-      const waitTime = Math.max(0, oldestTimestamp + 5 * 60 * 1000 - now);
-      if (waitTime > 0) {
-        console.debug(`[BlueSky] Rate limit approaching, waiting ${waitTime}ms`);
-        await new Promise(resolve => setTimeout(resolve, waitTime));
-      }
+  async repost(post: Post) {
+    const { id, cid = '', repostId } = post.ref;
+    // Bluesky keeps the place of the first repost, so it goes before the new one.
+    if (repostId) await this.run(() => this.agent.deleteRepost(repostId));
+    try {
+      const { uri } = await this.run(() => this.agent.repost(id, cid));
+      return { key: uri.toLowerCase(), repostId: uri };
+    } catch (error) {
+      throw repostId ? notRepostedAgain(error) : error;
     }
-
-    // Add current request timestamp
-    this.rateLimitState.requestTimestamps.push(now);
   }
 
-  private async executeWithRetry<T>(
-    operation: () => Promise<T>,
-    retries = 3,
-    initialDelay = 1000,
-  ): Promise<T> {
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      await this.checkRateLimit();
-      try {
-        return await operation();
-      } catch (error) {
-        if (attempt === retries) throw error;
-
-        const isRateLimit = (error as { status?: number }).status === 429;
-        const delay = isRateLimit
-          ? Math.min(initialDelay * Math.pow(2, attempt), 30000) // Max 30 second delay
-          : initialDelay;
-
-        console.debug(
-          `[BlueSky] Operation failed, attempt ${attempt + 1}/${retries}, waiting ${delay}ms`,
-          error,
-        );
-        await new Promise(resolve => setTimeout(resolve, delay));
+  /** Signs in the first time only: Bluesky allows few sign-ins a day. */
+  private async run<T>(action: () => Promise<T>): Promise<T> {
+    if (!this.credentials) throw this.disconnected();
+    try {
+      if (!this.agent.session) {
+        const { handle, appPassword } = this.credentials;
+        await this.agent.login({ identifier: handle, password: appPassword });
       }
+      return await action();
+    } catch (error) {
+      throw this.toNetworkError(error);
     }
-    throw new Error('Operation failed after retries');
   }
 
-  async login(identifier: string, password: string) {
-    return this.executeWithRetry(async () => {
-      console.debug('[BlueSky] Attempting login for:', identifier);
-      await this.agent.login({ identifier, password });
-      console.debug('[BlueSky] Login successful');
-    });
-  }
-
-  async getUserPosts(resetCursor = false) {
-    return this.executeWithRetry(async () => {
-      console.debug('[BlueSky] Getting user posts, resetCursor:', resetCursor);
-      if (resetCursor) {
-        console.debug('[BlueSky] Resetting cursor');
-        this.currentCursor = undefined;
-      }
-
-      const did = this.agent.session?.did || '';
-      console.debug('[BlueSky] Fetching posts for DID:', did, 'with cursor:', this.currentCursor);
-
-      const response = await this.agent.getAuthorFeed({
-        actor: did,
-        cursor: this.currentCursor,
-        limit: 30,
-      });
-
-      this.currentCursor = response.data.cursor;
-      return {
-        feed: response.data.feed,
-        hasMore: !!response.data.cursor,
-      };
-    });
-  }
-
-  async deletePost(uri: string, isRepost: boolean) {
-    return this.executeWithRetry(async () => {
-      await this.checkRateLimit('DELETE');
-      console.debug('[BlueSky] Attempting to delete:', { uri, isRepost });
-      if (isRepost) {
-        await this.agent.deleteRepost(uri);
-        console.debug('[BlueSky] Repost deleted');
-      } else {
-        await this.agent.deletePost(uri);
-        console.debug('[BlueSky] Post deleted');
-      }
-    });
-  }
-
-  async repost(uri: string, cid: string) {
-    return this.executeWithRetry(async () => {
-      console.debug('[BlueSky] Attempting to repost:', uri);
-      await this.agent.repost(uri, cid);
-      console.debug('[BlueSky] Repost successful');
-    });
-  }
-
-  // Helper method for batch operations with rate limiting
-  async batchDelete(items: Array<{ uri: string; isRepost: boolean }>) {
-    console.debug(`[BlueSky] Starting batch deletion of ${items.length} items`);
-    const results: Array<{ uri: string; success: boolean; error?: unknown }> = [];
-
-    for (const item of items) {
-      try {
-        await this.deletePost(item.uri, item.isRepost);
-        results.push({ uri: item.uri, success: true });
-      } catch (error) {
-        console.error(`[BlueSky] Failed to delete ${item.uri}:`, error);
-        results.push({ uri: item.uri, success: false, error });
-      }
+  private toNetworkError(error: unknown) {
+    if (!(error instanceof XRPCError)) return unreachable(this.name);
+    if (error.status === 401) return this.disconnected();
+    if (error.status === 429) {
+      return rateLimited(this.name, Number(error.headers?.['ratelimit-reset'] ?? 0));
     }
+    if (error instanceof XRPCInvalidResponseError) {
+      return new NetworkError('failed', 'Bluesky sent an answer this app does not understand.');
+    }
+    // The client gives connection problems a status below 100.
+    if (error.status < 100 || error.status >= 500) return unreachable(this.name);
+    return new NetworkError('failed', error.message);
+  }
 
-    return results;
+  private disconnected() {
+    return new NetworkError('disconnected', 'Bluesky has signed you out.');
+  }
+
+  /** The first version kept the app password outside the keychain: this moves it. */
+  private async restorePassword() {
+    const old = await AsyncStorage.getItem(OLD_APP_PASSWORD_KEY);
+    if (!old) return secrets.getItem(SECRET_KEYS.BLUESKY_APP_PASSWORD);
+    await secrets.setItem(SECRET_KEYS.BLUESKY_APP_PASSWORD, old);
+    await AsyncStorage.removeItem(OLD_APP_PASSWORD_KEY);
+    return old;
   }
 }

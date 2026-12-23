@@ -69,15 +69,6 @@ export const cardStyles = StyleSheet.create({
     fontSize: typography.size.xs,
     fontWeight: typography.weight.medium,
   },
-  overlayLabelContainer: {
-    borderRadius: radius.xl,
-    bottom: 0,
-    left: 0,
-    overflow: 'hidden',
-    position: 'absolute',
-    right: 0,
-    top: 0,
-  },
   postFooter: {
     alignItems: 'flex-start',
     borderTopColor: colors.border,
@@ -168,15 +159,5 @@ export const cardStyles = StyleSheet.create({
     alignItems: 'flex-end',
     flexDirection: 'row',
     gap: spacing.xs,
-  },
-  videoOverlay: {
-    alignItems: 'center',
-    backgroundColor: colors.overlayDark,
-    bottom: 0,
-    justifyContent: 'center',
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
   },
 });
