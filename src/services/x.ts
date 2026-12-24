@@ -9,6 +9,7 @@ import {
 } from 'expo-auth-session';
 import { SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
 import type { Post } from '../types/post';
+import { fetchInTime } from './fetchInTime';
 import {
   type LoadOptions,
   type Network,
@@ -214,7 +215,7 @@ export class XNetwork implements Network {
     const search = query ? `?${new URLSearchParams(query)}` : '';
     let response: Response;
     try {
-      response = await fetch(`${API}${path}${search}`, {
+      response = await fetchInTime(`${API}${path}${search}`, {
         method,
         headers: {
           Authorization: `Bearer ${accessToken}`,

@@ -3,7 +3,7 @@
     "name": "Swiper Cleaner",
     "slug": "swiper-cleaner",
     "scheme": "swipercleaner",
-    "version": "0.1.1",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -14,7 +14,7 @@
     },
     "assetBundlePatterns": ["**/*"],
     "ios": {
-      "buildNumber": "3",
+      "buildNumber": "4",
       "appleTeamId": "5P8Z824PGN",
       "supportsTablet": true,
       "bundleIdentifier": "com.unstaticlabs.swipercleaner",
@@ -23,7 +23,7 @@
       }
     },
     "android": {
-      "versionCode": 3,
+      "versionCode": 4,
       "package": "com.unstaticlabs.swipercleaner",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon-fg.png",
@@ -33,6 +33,7 @@
     },
     "web": {
       "favicon": "./assets/favicon.ico"
-    }
+    },
+    "plugins": [["expo-secure-store", { "faceIDPermission": false }]]
   }
 }

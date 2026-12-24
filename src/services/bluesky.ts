@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OLD_APP_PASSWORD_KEY, SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
 import type { Post } from '../types/post';
 import { toPost } from './blueskyPosts';
+import { fetchInTime } from './fetchInTime';
 import {
   type LoadOptions,
   type Network,
@@ -23,7 +24,7 @@ export class BlueskyNetwork implements Network {
   readonly id = 'bluesky';
   readonly name = 'Bluesky';
 
-  private readonly agent = new AtpAgent({ service: SERVICE });
+  private readonly agent = new AtpAgent({ service: SERVICE, fetch: fetchInTime });
   private credentials: Credentials | null = null;
   private cursor: string | undefined;
 

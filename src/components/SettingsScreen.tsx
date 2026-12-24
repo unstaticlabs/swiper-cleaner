@@ -4,6 +4,8 @@ import { type ComponentProps, useEffect, useState } from 'react';
 import {
   Alert,
   BackHandler,
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   ScrollView,
   Switch,
@@ -12,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { type Network, type NetworkId, toNetworkError } from '../services/network';
+import { type Accounts, type Network, type NetworkId, toNetworkError } from '../services/network';
 import { X_CALLBACK_URL } from '../services/x';
 import { styles } from '../styles/settings.styles';
 import { colors } from '../styles/theme';
@@ -20,7 +22,6 @@ import { NetworkIcon } from './NetworkIcon';
 
 const DAYS_OPTIONS = Array.from({ length: 365 }, (_, i) => i + 1);
 
-export type Accounts = Partial<Record<NetworkId, string>>;
 export type Settings = { includeReposts: boolean; reviewInterval: number };
 
 const Link = ({ label, url }: { label: string; url: string }) => (
@@ -50,6 +51,7 @@ const ConnectButton = ({ name, isReady, onConnect }: ConnectButtonProps) => {
   const [error, setError] = useState('');
 
   const connect = async () => {
+    Keyboard.dismiss();
     setIsBusy(true);
     setError('');
     try {
@@ -209,10 +211,14 @@ export const SettingsScreen = ({
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView style={styles.container} behavior="padding">
       <View style={styles.header}>
         {hasAccount && (
-          <TouchableOpacity style={styles.backButton} accessibilityRole="button" onPress={onClose}>
+          <TouchableOpacity
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={onClose}>
             <AntDesign name="arrow-left" size={24} color={colors.textSecondary} />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
@@ -243,6 +249,7 @@ export const SettingsScreen = ({
                   selectedValue={settings.reviewInterval}
                   onValueChange={reviewInterval => onChange({ ...settings, reviewInterval })}
                   style={styles.picker}
+                  dropdownIconColor={colors.textSecondary}
                   itemStyle={styles.pickerItem}>
                   {DAYS_OPTIONS.map(days => (
                     <Picker.Item
@@ -274,6 +281,6 @@ export const SettingsScreen = ({
           />
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 };
