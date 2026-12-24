@@ -86,6 +86,17 @@ test('decides nothing without a card', () => {
   assert.deepEqual(keys(showLater(deck, card(post('a'))).cards), ['a', 'a']);
 });
 
+test('keeps a post that was waiting to be deleted when that is the last decision', () => {
+  const reposted = card(post('a'));
+  // The review started again during a slow repost, and the post was queued before it failed.
+  let deck = decide(deckOf(reposted, post('b')), 'delete');
+  deck = missRepost(deck, reposted, reposted.copies, []);
+  assert.deepEqual(keys(deck.cards), ['a', 'b']);
+  assert.deepEqual(keys(deck.toDelete), ['a']);
+  deck = decide(decide(showLater(deck, reposted), 'keep'), 'keep');
+  assert.deepEqual(deck.toDelete, []);
+});
+
 // A post and its copy on the other network
 
 const onBoth = card(post('a'), post('A', 'bluesky'));

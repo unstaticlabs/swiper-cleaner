@@ -21,7 +21,7 @@ const withoutNamesAndLinks = (text: string) =>
       .replace(/\b[\w-]+(\.[\w-]+)*\.[a-z]{2,}\b(\/\S*)?/g, ''),
   );
 
-/** Short enough to remember thousands of posts. Two texts with the same one are kept apart. */
+/** Short enough to remember thousands of posts. Two texts may share one. */
 const toHash = (text: string) => {
   let hash = 0;
   for (const letter of text) hash = (Math.imul(hash, 31) + letter.codePointAt(0)!) | 0;
@@ -45,7 +45,8 @@ const isCopy = (a: Post, b: Post) => {
   if (bluesky.images.length > x.images.length) return false;
   return (
     withoutSpaces(a.text) === withoutSpaces(b.text) ||
-    Math.abs(a.postedAt - b.postedAt) <= REWRITTEN_WITHIN
+    (withoutNamesAndLinks(a.text) === withoutNamesAndLinks(b.text) &&
+      Math.abs(a.postedAt - b.postedAt) <= REWRITTEN_WITHIN)
   );
 };
 

@@ -23,6 +23,9 @@ const keepPosts = (cards: Card[], test: Test): Card[] =>
     .map(card => (card.copies.every(test) ? card : { ...card, copies: card.copies.filter(test) }))
     .filter(({ copies }) => copies.length > 0);
 
+const keysOf = (cards: Card[]) =>
+  new Set(cards.flatMap(({ copies }) => copies.map(({ key }) => key)));
+
 const isSamePost = (a: Post, b: Post) => a.network === b.network && a.ref.id === b.ref.id;
 
 const isRepostOf = (post: Post) => (other: Post) => other.isRepost && isSamePost(other, post);
@@ -37,7 +40,7 @@ export const clearCards = (deck: DeckState): DeckState => ({
 });
 
 export function addCards(deck: DeckState, loaded: Card[]): DeckState {
-  const keys = new Set(deck.cards.flatMap(({ copies }) => copies.map(({ key }) => key)));
+  const keys = keysOf(deck.cards);
   return { ...deck, cards: [...deck.cards, ...keepPosts(loaded, ({ key }) => !keys.has(key))] };
 }
 
@@ -61,10 +64,13 @@ export const earlierReposts = (deck: DeckState, card: Card) =>
 export function decide(deck: DeckState, decision: Decision): DeckState {
   const card = deck.cards[deck.decisions.length];
   if (!card) return deck;
-  const decided = { ...deck, decisions: [...deck.decisions, decision] };
+  const keys = keysOf([card]);
+  // The last decision counts, even about a post that was already waiting to be deleted.
+  const { toDelete } = unqueue(deck, ({ key }) => keys.has(key));
+  const decided = { ...deck, decisions: [...deck.decisions, decision], toDelete };
   switch (decision) {
     case 'delete':
-      return { ...decided, toDelete: [...deck.toDelete, card] };
+      return { ...decided, toDelete: [...toDelete, card] };
     case 'snooze':
       return showLater(decided, card);
     case 'repost':
@@ -101,9 +107,8 @@ export function followRepost(deck: DeckState, post: Post, { key, repostId }: Rep
  * and the earlier reposts that were waiting to be deleted there.
  */
 export function missRepost(deck: DeckState, card: Card, missed: Post[], unqueued: Card[]) {
-  // When the review started again meanwhile, some posts are already back.
-  const next = deck.cards.slice(deck.decisions.length);
-  const waiting = new Set(next.flatMap(({ copies }) => copies.map(({ key }) => key)));
+  // When the review started again meanwhile, some posts are already back, or decided about.
+  const waiting = keysOf([...deck.cards.slice(deck.decisions.length), ...deck.toDelete]);
   const isMissed = (post: Post) =>
     !waiting.has(post.key) && missed.some(({ network }) => network === post.network);
   const [back] = keepPosts([card], isMissed);

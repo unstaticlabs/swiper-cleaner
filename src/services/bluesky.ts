@@ -58,17 +58,17 @@ export class BlueskyNetwork implements Network {
   }
 
   async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
-    if (restart) this.cursor = undefined;
+    let cursor = restart ? undefined : this.cursor;
     const reviewed: Trace[] = [];
     for (;;) {
       const { data } = await this.run(() =>
         this.agent.getAuthorFeed({
           actor: this.agent.session?.did ?? '',
-          cursor: this.cursor,
+          cursor,
           limit: PAGE_SIZE,
         }),
       );
-      this.cursor = data.cursor;
+      cursor = data.cursor;
       const loaded = data.feed.map(toPost);
       const posts = loaded.filter(
         ({ key, isRepost }) => (includeReposts || !isRepost) && !isReviewed(key),
@@ -76,7 +76,11 @@ export class BlueskyNetwork implements Network {
       reviewed.push(
         ...loaded.filter(({ key, isRepost }) => !isRepost && isReviewed(key)).map(toTrace),
       );
-      if (posts.length > 0 || !data.cursor) return { posts, reviewed, hasMore: !!data.cursor };
+      if (posts.length > 0 || !cursor) {
+        // Not before: after a problem, the pages already reviewed are read again.
+        this.cursor = cursor;
+        return { posts, reviewed, hasMore: !!cursor };
+      }
     }
   }
 

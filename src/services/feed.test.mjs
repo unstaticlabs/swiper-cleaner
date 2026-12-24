@@ -116,6 +116,8 @@ test('keeps apart posts that only look alike', async () => {
   await apart(post('x', 1, 'Hi'), post('bluesky', 14, 'Hi'));
   await apart(post('x', 1, 'Price today: 4.99'), post('bluesky', 1.1, 'Price today: 9.99'));
   await apart(post('x', 1, 'Live in 1.5 hours'), post('bluesky', 1.1, 'Live in 2.5 hours'));
+  // The same short form is remembered for both.
+  await apart(post('x', 1, 'Aa'), post('bluesky', 1.1, 'BB'));
   // The card shows the pictures of X only.
   await apart(
     post('x', 1, 'Hi', { images: ['a'] }),
