@@ -58,12 +58,15 @@ const toEmbedded = (view: unknown): EmbeddedPost | undefined => {
 
 export function toPost({ post, reason, reply }: AppBskyFeedDefs.FeedViewPost): Post {
   const isRepost = reason?.$type === 'app.bsky.feed.defs#reasonRepost';
+  const { indexedAt } = isRepost ? (reason as AppBskyFeedDefs.ReasonRepost) : post;
   const repostId = post.viewer?.repost;
   const record = post.record as { text?: string; createdAt?: string };
+  const createdAt = record.createdAt ?? post.indexedAt;
   const parent = toEmbedded(reply?.parent);
   const root = toEmbedded(reply?.root);
 
   return {
+    network: 'bluesky',
     key: (isRepost && repostId ? repostId : post.uri).toLowerCase(),
     ref: { id: post.uri, cid: post.cid, repostId },
     url: `https://bsky.app/profile/${post.author.did}/post/${post.uri.split('/').pop()}`,
@@ -77,7 +80,9 @@ export function toPost({ post, reason, reply }: AppBskyFeedDefs.FeedViewPost): P
         // In a direct answer to the first post, both are the same one.
         embedded: reply?.parent.uri === reply?.root.uri ? undefined : root,
       }),
-    createdAt: record.createdAt ?? post.indexedAt,
+    createdAt,
+    // Like Bluesky, which puts a post dated in the future where it received it.
+    postedAt: Date.parse(isRepost || createdAt > indexedAt ? indexedAt : createdAt) || 0,
     replies: post.replyCount ?? 0,
     reposts: post.repostCount ?? 0,
     likes: post.likeCount ?? 0,

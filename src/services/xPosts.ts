@@ -109,10 +109,12 @@ export function toPosts({ data = [], includes = {} }: XTimelinePage) {
       id: entry.id,
       post: {
         ...content,
+        network: 'x',
         key: repeated ? repostKey(id) : `x:${id}`,
         ref: { id, repostId: repeated && entry.id },
         url: `https://x.com/i/status/${id}`,
         createdAt: source.created_at ?? '',
+        postedAt: Date.parse(entry.created_at ?? '') || 0,
         replies: source.public_metrics?.reply_count ?? 0,
         reposts: source.public_metrics?.repost_count ?? source.public_metrics?.retweet_count ?? 0,
         likes: source.public_metrics?.like_count ?? 0,

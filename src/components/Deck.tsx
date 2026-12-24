@@ -1,11 +1,12 @@
 import { AntDesign } from '@expo/vector-icons';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { ActivityIndicator, Text, TouchableOpacity, View } from 'react-native';
 import { useDeck } from '../hooks/useDeck';
-import type { Network } from '../services/network';
+import type { Accounts, Network, NetworkId } from '../services/network';
 import { styles } from '../styles/app.styles';
 import { colors } from '../styles/theme';
 import { CardStack } from './CardStack';
+import { ProblemList } from './ProblemList';
 
 type RoundButtonProps = {
   label: string;
@@ -27,30 +28,31 @@ const RoundButton = ({ label, icon, onPress, disabled }: RoundButtonProps) => (
 );
 
 type DeckProps = {
-  network: Network;
+  networks: Network[];
+  accounts: Accounts;
   includeReposts: boolean;
   round: number;
   review: number;
   isVisible: boolean;
-  tabs: ReactNode;
   onOpenSettings: () => void;
-  onReconnect: () => void;
+  onReconnect: (id: NetworkId) => void;
 };
 
 export const Deck = ({
-  network,
+  networks,
+  accounts,
   includeReposts,
   round,
   review,
   isVisible,
-  tabs,
   onOpenSettings,
   onReconnect,
 }: DeckProps) => {
-  const deck = useDeck(network, { includeReposts, round, review });
-  const { posts, current, toDelete, isDeleting, error } = deck;
-  const hasCards = current < posts.length;
-  const isDone = !hasCards && !deck.isLoading && !error;
+  const deck = useDeck({ networks, accounts, includeReposts, round, review });
+  const { cards, current, toDelete, isDeleting, problems } = deck;
+  const hasCards = current < cards.length;
+  const hasProblems = Object.keys(problems).length > 0;
+  const isDone = !hasCards && !deck.isLoading && !hasProblems;
 
   // Hidden, it keeps what is decided and queued, but draws nothing.
   if (!isVisible) return null;
@@ -68,23 +70,18 @@ export const Deck = ({
     </TouchableOpacity>
   );
 
+  const renderProblems = () => (
+    <ProblemList
+      networks={networks}
+      problems={problems}
+      isAboveCards={hasCards}
+      onReconnect={onReconnect}
+      onRetry={() => deck.load({ retry: true })}
+    />
+  );
+
   const renderEnd = () => {
-    if (error) {
-      const isDisconnected = error.reason === 'disconnected';
-      return (
-        <>
-          <Text style={styles.message}>{error.message}</Text>
-          <TouchableOpacity
-            style={styles.filledButton}
-            accessibilityRole="button"
-            onPress={isDisconnected ? onReconnect : () => deck.load(posts.length === 0)}>
-            <Text style={styles.filledButtonText}>
-              {isDisconnected ? `Connect ${network.name}` : 'Try again'}
-            </Text>
-          </TouchableOpacity>
-        </>
-      );
-    }
+    if (hasProblems) return renderProblems();
     if (deck.isLoading) {
       return <ActivityIndicator size="large" color={colors.primary} accessibilityLabel="Loading" />;
     }
@@ -95,7 +92,7 @@ export const Deck = ({
           <TouchableOpacity
             style={styles.filledButton}
             accessibilityRole="button"
-            onPress={() => deck.load(true)}>
+            onPress={() => deck.load({ restart: true })}>
             <Text style={styles.filledButtonText}>Check for new posts</Text>
           </TouchableOpacity>
         )}
@@ -106,22 +103,21 @@ export const Deck = ({
   return (
     <View style={styles.deck}>
       <View style={styles.header}>
-        {tabs}
-        <View style={styles.headerActions}>
-          {!isDone && deleteButton}
-          <TouchableOpacity
-            style={styles.settingsButton}
-            accessibilityRole="button"
-            accessibilityLabel="Settings"
-            onPress={onOpenSettings}>
-            <AntDesign name="setting" size={24} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
+        {!isDone && deleteButton}
+        <TouchableOpacity
+          style={styles.settingsButton}
+          accessibilityRole="button"
+          accessibilityLabel="Settings"
+          onPress={onOpenSettings}>
+          <AntDesign name="setting" size={24} color={colors.textSecondary} />
+        </TouchableOpacity>
       </View>
+
+      {hasCards && hasProblems && renderProblems()}
 
       <View style={styles.cards}>
         {!hasCards && <View style={styles.end}>{renderEnd()}</View>}
-        <CardStack posts={posts} decisions={deck.decisions} onDecide={deck.decide} />
+        <CardStack cards={cards} decisions={deck.decisions} onDecide={deck.decide} />
       </View>
 
       <View style={styles.buttons}>

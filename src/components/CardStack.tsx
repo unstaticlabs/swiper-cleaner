@@ -13,7 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { Decision } from '../hooks/deckState';
 import { styles } from '../styles/app.styles';
 import { colors, theme } from '../styles/theme';
-import type { Post } from '../types/post';
+import type { Card } from '../types/post';
 import { PostCard } from './PostCard';
 
 const { windowWidth, windowHeight } = theme.layout;
@@ -65,14 +65,14 @@ const DecisionLabel = ({ decision, x, y }: Position & { decision: Decision }) =>
   );
 };
 
-type CardProps = {
-  post: Post;
+type SwipeCardProps = {
+  card: Card;
   isCurrent: boolean;
   decision?: Decision;
   onDecide: (decision: Decision) => void;
 };
 
-const Card = ({ post, isCurrent, decision, onDecide }: CardProps) => {
+const SwipeCard = ({ card, isCurrent, decision, onDecide }: SwipeCardProps) => {
   const isWaiting = !isCurrent && !decision;
   const place = placeOf(decision);
   const x = useSharedValue(place.x);
@@ -121,7 +121,7 @@ const Card = ({ post, isCurrent, decision, onDecide }: CardProps) => {
         pointerEvents={isCurrent ? 'auto' : 'none'}
         accessibilityElementsHidden={!isCurrent}
         importantForAccessibility={isCurrent ? 'auto' : 'no-hide-descendants'}>
-        <PostCard post={post} />
+        <PostCard copies={card.copies} />
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           {DECISIONS.map(name => (
             <DecisionLabel key={name} decision={name} x={x} y={y} />
@@ -133,24 +133,24 @@ const Card = ({ post, isCurrent, decision, onDecide }: CardProps) => {
 };
 
 type CardStackProps = {
-  posts: Post[];
-  /** What was decided for the first posts. The next one is the current card. */
+  cards: Card[];
+  /** What was decided for the first cards. The next one is the current card. */
   decisions: Decision[];
   onDecide: (decision: Decision, place: number) => void;
 };
 
-export const CardStack = ({ posts, decisions, onDecide }: CardStackProps) => {
+export const CardStack = ({ cards, decisions, onDecide }: CardStackProps) => {
   const current = decisions.length;
   const first = Math.max(current - KEPT, 0);
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-      {posts
+      {cards
         .slice(first, current + KEPT + 1)
-        .map((post, i) => (
-          <Card
-            // A snoozed post is there twice, so its place tells the cards apart.
-            key={`${first + i}:${post.ref.id}`}
-            post={post}
+        .map((card, i) => (
+          <SwipeCard
+            // A snoozed card is there twice, so its place tells them apart.
+            key={`${first + i}:${card.id}`}
+            card={card}
             isCurrent={first + i === current}
             decision={decisions[first + i]}
             onDecide={decision => onDecide(decision, first + i)}

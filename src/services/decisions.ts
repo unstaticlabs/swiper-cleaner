@@ -33,9 +33,9 @@ export async function markReviewed(...keys: string[]) {
   await AsyncStorage.multiSet(keys.map(key => [toStorageKey(key), now]));
 }
 
-export async function forgetDecision(key: string) {
-  reviewed.delete(key);
-  await AsyncStorage.removeItem(toStorageKey(key));
+export async function forgetDecisions(...keys: string[]) {
+  for (const key of keys) reviewed.delete(key);
+  await AsyncStorage.multiRemove(keys.map(toStorageKey));
 }
 
 export async function forgetAllDecisions() {

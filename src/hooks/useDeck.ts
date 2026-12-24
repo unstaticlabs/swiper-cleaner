@@ -1,23 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
-import { forgetDecision, isReviewed, markReviewed } from '../services/decisions';
-import { type Network, type NetworkError, toNetworkError } from '../services/network';
+import { forgetDecisions, isReviewed, markReviewed } from '../services/decisions';
+import { Feed, type Problems } from '../services/feed';
 import {
-  addPosts,
+  type Accounts,
+  joinMessages,
+  type Network,
+  type NetworkError,
+  type NetworkId,
+  toNetworkError,
+} from '../services/network';
+import type { Post } from '../types/post';
+import {
+  addCards,
   clearCards,
   type Decision,
   type DeckState,
   decide as decideCurrent,
+  earlierReposts,
   EMPTY_DECK,
   followRepost,
-  showLater,
+  missRepost,
   undo as undoLast,
+  unqueue,
 } from './deckState';
 
 /** How many cards are left when the next ones are loaded. */
 const LOAD_AHEAD = 5;
 
 type DeckOptions = {
+  networks: Network[];
+  accounts: Accounts;
   includeReposts: boolean;
   /** Starts again from the newest post when it changes. */
   round: number;
@@ -25,14 +38,28 @@ type DeckOptions = {
   review: number;
 };
 
-/** The posts of one network to review, and what is decided about them. */
-export function useDeck(network: Network, { includeReposts, round, review }: DeckOptions) {
+type Failure = { post: Post; error: NetworkError };
+
+const namesOf = (networks: Network[], failures: Failure[]) =>
+  networks
+    .filter(({ id }) => failures.some(({ post }) => post.network === id))
+    .map(({ name }) => name)
+    .join(' or ');
+
+const messagesOf = (networks: Network[], failures: Failure[]) =>
+  joinMessages(
+    networks,
+    failures.map(({ error }) => error),
+  );
+
+/** The posts of the connected networks to review, and what is decided about them. */
+export function useDeck({ networks, accounts, includeReposts, round, review }: DeckOptions) {
   const [deck, setDeck] = useState(EMPTY_DECK);
   const [hasMore, setHasMore] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
   const [reposting, setReposting] = useState(0);
-  const [error, setError] = useState<NetworkError | null>(null);
+  const [problems, setProblems] = useState<Problems>({});
 
   // A network answers late: by then only this one is up to date.
   const latest = useRef(EMPTY_DECK);
@@ -41,99 +68,130 @@ export function useDeck(network: Network, { includeReposts, round, review }: Dec
     setDeck(latest.current);
   }, []);
 
+  const feed = useRef(new Feed([]));
   const lastLoad = useRef(Promise.resolve());
   const load = useCallback(
-    (restart: boolean) => {
+    ({ restart = false, retry = false } = {}) => {
       const run = async () => {
         setIsLoading(true);
-        setError(null);
-        if (restart) update(clearCards);
-        try {
-          const loaded = await network.loadPosts({
-            restart,
-            includeReposts,
-            isReviewed: key =>
-              isReviewed(key) || latest.current.toDelete.some(post => post.key === key),
-          });
-          update(shown => addPosts(shown, loaded.posts));
-          setHasMore(loaded.hasMore);
-        } catch (failure) {
-          setError(toNetworkError(failure));
+        if (retry) setProblems({});
+        if (restart) {
+          feed.current = new Feed(networks);
+          update(clearCards);
         }
+        const loaded = await feed.current.load({
+          retry,
+          includeReposts,
+          isReviewed: key =>
+            isReviewed(key) ||
+            latest.current.toDelete.some(({ copies }) => copies.some(post => post.key === key)),
+        });
+        update(shown => addCards(shown, loaded.cards));
+        setHasMore(loaded.hasMore);
+        setProblems(loaded.problems);
         setIsLoading(false);
       };
       // One at a time: each load starts where the one before stopped.
       lastLoad.current = lastLoad.current.then(run);
     },
-    [network, includeReposts, update],
+    [networks, includeReposts, update],
   );
 
-  useEffect(() => update(() => EMPTY_DECK), [update, review]);
-  useEffect(() => load(true), [load, round, review]);
-
-  const left = deck.posts.length - deck.decisions.length;
+  const connected = useRef(accounts);
   useEffect(() => {
-    if (hasMore && !isLoading && !error && left <= LOAD_AHEAD) load(false);
-  }, [left, hasMore, isLoading, error, load]);
+    // What was waiting to be deleted belongs to the account that was there.
+    const before = connected.current;
+    connected.current = accounts;
+    update(shown => unqueue(shown, ({ network }) => accounts[network] !== before[network]));
+  }, [accounts, update]);
+  useEffect(() => update(() => EMPTY_DECK), [update, review]);
+  useEffect(() => load({ restart: true }), [load, round, review]);
+
+  const left = deck.cards.length - deck.decisions.length;
+  useEffect(() => {
+    if (hasMore && !isLoading && left <= LOAD_AHEAD) load();
+  }, [left, hasMore, isLoading, load]);
+
+  const networkOf = useCallback(
+    (post: Post) => {
+      const network = networks.find(({ id }) => id === post.network);
+      if (!network) throw new Error(`Not connected: ${post.network}`);
+      return network;
+    },
+    [networks],
+  );
 
   /** `place` is the card decided about: a button may have been faster than the finger on it. */
   const decide = useCallback(
     async (decision: Decision, place = latest.current.decisions.length) => {
       const before = latest.current;
-      const post = before.posts[place];
-      if (!post || place !== before.decisions.length) return;
+      const card = before.cards[place];
+      if (!card || place !== before.decisions.length) return;
       update(shown => decideCurrent(shown, decision));
-      const unqueued = before.toDelete.filter(card => !latest.current.toDelete.includes(card));
-      if (decision === 'keep') await markReviewed(post.key);
+      if (decision === 'keep') await markReviewed(...card.copies.map(({ key }) => key));
       if (decision !== 'repost') return;
 
       setReposting(count => count + 1);
-      try {
-        const repost = await network.repost(post);
-        update(shown => followRepost(shown, post, repost));
-        await markReviewed(post.key, repost.key);
-      } catch (failure) {
-        update(shown => ({
-          // When the review started again meanwhile, the post is already back.
-          ...(shown.decisions.length > place ? showLater(shown, post) : shown),
-          toDelete: [...shown.toDelete, ...unqueued],
-        }));
-        Alert.alert('This post is not reposted', toNetworkError(failure).message);
+      const failures: Failure[] = [];
+      await Promise.all(
+        card.copies.map(async post => {
+          try {
+            const repost = await networkOf(post).repost(post);
+            update(shown => followRepost(shown, post, repost));
+            await markReviewed(post.key, repost.key);
+          } catch (error) {
+            failures.push({ post, error: toNetworkError(error) });
+          }
+        }),
+      );
+      if (failures.length > 0) {
+        const missed = failures.map(({ post }) => post);
+        const unqueued = earlierReposts(before, card);
+        update(shown => missRepost(shown, card, missed, unqueued));
+        Alert.alert(
+          `This post is not reposted on ${namesOf(networks, failures)}`,
+          messagesOf(networks, failures),
+        );
       }
       setReposting(count => count - 1);
     },
-    [network, update],
+    [networks, networkOf, update],
   );
 
   const undo = useCallback(async () => {
     update(undoLast);
-    const post = latest.current.posts[latest.current.decisions.length];
-    if (post) await forgetDecision(post.key);
+    const card = latest.current.cards[latest.current.decisions.length];
+    if (card) await forgetDecisions(...card.copies.map(({ key }) => key));
   }, [update]);
 
   const deleteAll = useCallback(async () => {
     setIsDeleting(true);
     update(shown => ({ ...shown, undoLimit: shown.decisions.length }));
-    let failure: NetworkError | undefined;
-    for (const { key } of latest.current.toDelete) {
+    const failures: Failure[] = [];
+    const stopped = new Set<NetworkId>();
+    for (const { id } of latest.current.toDelete) {
       // It may have left the queue since: reposted, or to be reviewed again.
-      const post = latest.current.toDelete.find(card => card.key === key);
-      if (!post) continue;
-      try {
-        await network.remove(post);
-        await markReviewed(key);
-        update(shown => ({
-          ...shown,
-          toDelete: shown.toDelete.filter(card => card.key !== key),
-        }));
-      } catch (error) {
-        failure = toNetworkError(error);
-        if (failure.reason !== 'failed') break;
-      }
+      const card = latest.current.toDelete.find(queued => queued.id === id);
+      const copies = card?.copies.filter(({ network }) => !stopped.has(network)) ?? [];
+      await Promise.all(
+        copies.map(async post => {
+          try {
+            await networkOf(post).remove(post);
+            await markReviewed(post.key);
+            update(shown => unqueue(shown, ({ key }) => key === post.key));
+          } catch (error) {
+            const failure = { post, error: toNetworkError(error) };
+            failures.push(failure);
+            if (failure.error.reason !== 'failed') stopped.add(post.network);
+          }
+        }),
+      );
     }
     setIsDeleting(false);
-    if (failure) Alert.alert('Some posts are not deleted yet', failure.message);
-  }, [network, update]);
+    if (failures.length > 0) {
+      Alert.alert('Some posts are not deleted yet', messagesOf(networks, failures));
+    }
+  }, [networks, networkOf, update]);
 
   return {
     ...deck,
@@ -142,7 +200,7 @@ export function useDeck(network: Network, { includeReposts, round, review }: Dec
     canUndo: reposting === 0 && deck.decisions.length > deck.undoLimit,
     isLoading,
     isDeleting,
-    error,
+    problems,
     load,
     decide,
     undo,

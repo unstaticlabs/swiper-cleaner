@@ -12,9 +12,12 @@ export type EmbeddedPost = {
   embedded?: EmbeddedPost;
 };
 
+export type NetworkId = 'bluesky' | 'x';
+
 /** A post or repost to review, the same for every network. */
 export type Post = EmbeddedPost & {
-  /** Names the card, so a decision about it can be remembered. */
+  network: NetworkId;
+  /** Names the post, so a decision about it can be remembered. */
   key: string;
   /** What the network needs to act on the post. */
   ref: {
@@ -25,9 +28,18 @@ export type Post = EmbeddedPost & {
     repostId?: string;
   };
   url: string;
+  /** When the author wrote it. */
   createdAt: string;
+  /** Its place among the others: for a repost, when the user made it. */
+  postedAt: number;
   replies: number;
   reposts: number;
   likes: number;
   isRepost: boolean;
+};
+
+/** What is reviewed at once: a post, with its copy on the other network when it has one. */
+export type Card = {
+  id: string;
+  copies: Post[];
 };

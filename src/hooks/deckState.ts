@@ -1,21 +1,34 @@
 import type { Repost } from '../services/network';
-import type { Post } from '../types/post';
+import type { Card, Post } from '../types/post';
 
 export type Decision = 'delete' | 'keep' | 'repost' | 'snooze';
 
-/** The cards of one network, and what is decided about them. */
+/** The cards to review, and what is decided about them. */
 export type DeckState = {
-  posts: Post[];
-  /** What was decided for the first posts. The next one is the current card. */
+  cards: Card[];
+  /** What was decided for the first cards. The next one is the current card. */
   decisions: Decision[];
-  toDelete: Post[];
+  toDelete: Card[];
   /** The decisions up to this one can't be undone any more. */
   undoLimit: number;
 };
 
-export const EMPTY_DECK: DeckState = { posts: [], decisions: [], toDelete: [], undoLimit: 0 };
+export const EMPTY_DECK: DeckState = { cards: [], decisions: [], toDelete: [], undoLimit: 0 };
 
-const isRepostOf = (card: Post, post: Post) => card.isRepost && card.ref.id === post.ref.id;
+type Test = (post: Post) => boolean;
+
+/** The cards with only the posts that pass, without the cards left empty. */
+const keepPosts = (cards: Card[], test: Test): Card[] =>
+  cards
+    .map(card => (card.copies.every(test) ? card : { ...card, copies: card.copies.filter(test) }))
+    .filter(({ copies }) => copies.length > 0);
+
+const isSamePost = (a: Post, b: Post) => a.network === b.network && a.ref.id === b.ref.id;
+
+const isRepostOf = (post: Post) => (other: Post) => other.isRepost && isSamePost(other, post);
+
+const isRepostOfCard = (card: Card) => (other: Post) =>
+  card.copies.some(post => isRepostOf(post)(other));
 
 /** Without cards. What is waiting to be deleted stays. */
 export const clearCards = (deck: DeckState): DeckState => ({
@@ -23,30 +36,40 @@ export const clearCards = (deck: DeckState): DeckState => ({
   toDelete: deck.toDelete,
 });
 
-export function addPosts(deck: DeckState, loaded: Post[]): DeckState {
-  const keys = new Set(deck.posts.map(post => post.key));
-  return { ...deck, posts: [...deck.posts, ...loaded.filter(post => !keys.has(post.key))] };
+export function addCards(deck: DeckState, loaded: Card[]): DeckState {
+  const keys = new Set(deck.cards.flatMap(({ copies }) => copies.map(({ key }) => key)));
+  return { ...deck, cards: [...deck.cards, ...keepPosts(loaded, ({ key }) => !keys.has(key))] };
 }
 
-/** Shows a post again after the others. */
-export const showLater = (deck: DeckState, post: Post): DeckState => ({
+/** Shows a card again after the others. */
+export const showLater = (deck: DeckState, card: Card): DeckState => ({
   ...deck,
-  posts: [...deck.posts, post],
+  cards: [...deck.cards, card],
 });
+
+/** Takes posts out of what is waiting to be deleted. */
+export const unqueue = (deck: DeckState, test: Test): DeckState => ({
+  ...deck,
+  toDelete: keepPosts(deck.toDelete, post => !test(post)),
+});
+
+/** What is waiting to be deleted and goes when the card is reposted: its earlier reposts. */
+export const earlierReposts = (deck: DeckState, card: Card) =>
+  keepPosts(deck.toDelete, isRepostOfCard(card));
 
 /** Decides about the current card. */
 export function decide(deck: DeckState, decision: Decision): DeckState {
-  const post = deck.posts[deck.decisions.length];
-  if (!post) return deck;
+  const card = deck.cards[deck.decisions.length];
+  if (!card) return deck;
   const decided = { ...deck, decisions: [...deck.decisions, decision] };
   switch (decision) {
     case 'delete':
-      return { ...decided, toDelete: [...deck.toDelete, post] };
+      return { ...decided, toDelete: [...deck.toDelete, card] };
     case 'snooze':
-      return showLater(decided, post);
+      return showLater(decided, card);
     case 'repost':
       // The earlier repost goes with the new one, which must not be deleted in its place.
-      return { ...decided, toDelete: deck.toDelete.filter(card => !isRepostOf(card, post)) };
+      return unqueue(decided, isRepostOfCard(card));
     default:
       return decided;
   }
@@ -54,30 +77,59 @@ export function decide(deck: DeckState, decision: Decision): DeckState {
 
 /** Follows the new repost of a post, now that the earlier one is gone. */
 export function followRepost(deck: DeckState, post: Post, { key, repostId }: Repost): DeckState {
-  const follow = (card: Post) =>
-    card.ref.id === post.ref.id
-      ? { ...card, key: card.isRepost ? key : card.key, ref: { ...card.ref, repostId } }
-      : card;
+  const follow = (card: Card) => ({
+    ...card,
+    copies: card.copies.map(copy =>
+      isSamePost(copy, post)
+        ? { ...copy, key: copy.isRepost ? key : copy.key, ref: { ...copy.ref, repostId } }
+        : copy,
+    ),
+  });
+  const decided = deck.cards.slice(0, deck.decisions.length);
+  const next = deck.cards.slice(deck.decisions.length);
+  // The earlier repost may be waiting for its turn, on its own card.
+  const left = post.isRepost ? next : keepPosts(next, other => !isRepostOf(post)(other));
   return {
     ...deck,
-    posts: deck.posts
-      // The earlier repost may be waiting for its turn, on its own card.
-      .filter((card, i) => i < deck.decisions.length || post.isRepost || !isRepostOf(card, post))
-      .map(follow),
+    cards: [...decided, ...left].map(follow),
     toDelete: deck.toDelete.map(follow),
   };
+}
+
+/**
+ * Brings back what could not be reposted: the card, on the networks that failed,
+ * and the earlier reposts that were waiting to be deleted there.
+ */
+export function missRepost(deck: DeckState, card: Card, missed: Post[], unqueued: Card[]) {
+  const isMissed = (post: Post) => missed.some(({ network }) => network === post.network);
+  // When the review started again meanwhile, the card is already back.
+  const isBack = deck.cards.slice(deck.decisions.length).some(({ id }) => id === card.id);
+  const [back] = isBack ? [] : keepPosts([card], isMissed);
+  let next = back ? showLater(deck, back) : deck;
+  for (const { id, copies } of keepPosts(unqueued, isMissed)) {
+    const queued = next.toDelete.find(other => other.id === id);
+    next = {
+      ...next,
+      toDelete: queued
+        ? next.toDelete.map(other =>
+            other === queued ? { id, copies: [...other.copies, ...copies] } : other,
+          )
+        : [...next.toDelete, { id, copies }],
+    };
+  }
+  return next;
 }
 
 /** Brings the last card back. */
 export function undo(deck: DeckState): DeckState {
   const last = deck.decisions.length - 1;
-  const post = deck.posts[last];
-  if (!post || last < deck.undoLimit) return deck;
+  const card = deck.cards[last];
+  if (!card || last < deck.undoLimit) return deck;
   return {
     ...deck,
     decisions: deck.decisions.slice(0, -1),
-    toDelete: deck.toDelete.filter(({ key }) => key !== post.key),
-    // A snoozed post is also waiting at the end.
-    posts: deck.posts.filter(({ key }, i) => i <= last || key !== post.key),
+    toDelete: deck.toDelete.filter(({ id }) => id !== card.id),
+    // A snoozed card is also waiting at the end.
+    cards: deck.cards.filter(({ id }, i) => i <= last || id !== card.id),
   };
 }
