@@ -26,9 +26,8 @@ export const cardStyles = StyleSheet.create({
     overflow: 'hidden',
     padding: spacing.lg,
   },
-  dateText: {
-    color: colors.textTertiary,
-    fontSize: typography.size.base,
+  date: {
+    flex: 1,
   },
   displayName: {
     color: colors.textPrimary,
@@ -53,7 +52,10 @@ export const cardStyles = StyleSheet.create({
   },
   linkText: {
     color: colors.secondary,
-    textDecorationLine: 'none',
+    fontSize: typography.size.base,
+  },
+  logo: {
+    textAlign: 'center',
   },
   mediaCounter: {
     backgroundColor: colors.overlayDark,
@@ -70,11 +72,9 @@ export const cardStyles = StyleSheet.create({
     fontWeight: typography.weight.medium,
   },
   postFooter: {
-    alignItems: 'flex-start',
     borderTopColor: colors.border,
     borderTopWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    gap: spacing.sm,
     marginTop: spacing.md,
     paddingTop: spacing.md,
   },
@@ -89,6 +89,11 @@ export const cardStyles = StyleSheet.create({
     fontSize: typography.size.lg,
     lineHeight: typography.lineHeight.base,
     marginBottom: spacing.md,
+  },
+  published: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.sm,
   },
   quoteAuthorAvatar: {
     borderRadius: radius.sm,
@@ -154,10 +159,5 @@ export const cardStyles = StyleSheet.create({
   statText: {
     color: colors.textSecondary,
     fontSize: typography.size.base,
-  },
-  statsContainer: {
-    alignItems: 'flex-end',
-    flexDirection: 'row',
-    gap: spacing.xs,
   },
 });

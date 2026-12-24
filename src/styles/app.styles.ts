@@ -78,20 +78,36 @@ export const styles = StyleSheet.create({
   header: {
     alignItems: 'center',
     flexDirection: 'row',
-    height: layout.headerHeight,
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-  },
-  headerActions: {
-    alignItems: 'center',
-    flexDirection: 'row',
     gap: spacing.sm,
+    height: layout.headerHeight,
+    justifyContent: 'flex-end',
+    paddingHorizontal: spacing.lg,
   },
   message: {
     color: colors.textPrimary,
     fontSize: typography.size.xxl,
     fontWeight: typography.weight.medium,
     textAlign: 'center',
+  },
+  notice: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: spacing.md,
+    paddingHorizontal: spacing.xl,
+  },
+  noticeButton: {
+    justifyContent: 'center',
+    minHeight: layout.headerHeight,
+  },
+  noticeButtonText: {
+    color: colors.primary,
+    fontSize: typography.size.base,
+    fontWeight: typography.weight.medium,
+  },
+  noticeText: {
+    color: colors.textPrimary,
+    flex: 1,
+    fontSize: typography.size.base,
   },
   overlayLabel: {
     ...StyleSheet.absoluteFill,
@@ -104,24 +120,14 @@ export const styles = StyleSheet.create({
     fontSize: typography.size.hero,
     fontWeight: typography.weight.bold,
   },
+  problems: {
+    alignItems: 'center',
+    gap: spacing.xl,
+  },
   settingsButton: {
     alignItems: 'center',
     height: layout.headerHeight,
     justifyContent: 'center',
     width: layout.headerHeight,
-  },
-  tab: {
-    alignItems: 'center',
-    borderRadius: radius.md,
-    height: layout.headerHeight,
-    justifyContent: 'center',
-    width: layout.headerHeight,
-  },
-  tabSelected: {
-    backgroundColor: colors.border,
-  },
-  tabs: {
-    flexDirection: 'row',
-    gap: spacing.xs,
   },
 });

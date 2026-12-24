@@ -4,14 +4,14 @@ A mobile app to review your own posts and reposts on X and Bluesky, one card at 
 Built with React Native and Expo.
 
 <p>
-  <img src="docs/x.png" width="240" alt="A repost on X dragged to the left, under the word Delete" />
-  <img src="docs/bluesky.png" width="240" alt="A post on Bluesky" />
-  <img src="docs/settings.png" width="240" alt="The settings, with both accounts connected" />
+  <img src="docs/both.png" width="240" alt="A post published on X and Bluesky, on one card with the counts of each" />
+  <img src="docs/delete.png" width="240" alt="The same card dragged to the left, under the word Delete" />
+  <img src="docs/settings.png" width="240" alt="The settings on Android, with both accounts connected" />
 </p>
 
 ## Features
 
-- **X and Bluesky**: connect one or both, and switch between them. Each has its own cards and its own posts to delete
+- **X and Bluesky together**: connect one or both, and review them in one list, from the newest post to the oldest. A post you published on both is one card, and what you decide applies to both
 - **Intuitive Swipe Controls**:
   - 👈 Left: Delete post/repost
   - 👉 Right: Keep post (no action)
@@ -68,6 +68,10 @@ To keep the bill low, the app remembers which posts it has already loaded, and o
 
 X only gives access to your 3,200 most recent posts, and allows 50 deletions and 50 reposts every 15 minutes. When a limit is reached, the posts left to delete stay in the queue.
 
+## Posts on Both Networks
+
+A post and its copy on the other network share a card when they have the same text and were published less than 12 hours apart, or less than 2 hours apart when a name or a link differs. Either both have pictures or neither has. When several posts could be the copy, each keeps its own card. Answers, quotes and reposts always keep their own.
+
 ## Trying the App Without an Account
 
 `dev/networks.mjs` stands in for X and Bluesky on your computer, with made-up posts. It costs nothing and deletes nothing real.
@@ -84,6 +88,8 @@ EXPO_PUBLIC_X_API_URL=http://localhost:8094 \
 EXPO_PUBLIC_BLUESKY_URL=http://localhost:8094 \
 yarn start
 ```
+
+On an Android phone connected by USB, run `adb reverse tcp:8094 tcp:8094` first.
 
 Use any Client ID for X. For Bluesky, use the handle `alice.test` and the app password `test-app-password`.
 

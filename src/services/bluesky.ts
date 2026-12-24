@@ -2,8 +2,10 @@ import { AtpAgent } from '@atproto/api';
 import { XRPCError, XRPCInvalidResponseError } from '@atproto/xrpc';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OLD_APP_PASSWORD_KEY, SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
-import type { Post } from '../types/post';
+import type { Post, Trace } from '../types/post';
 import { toPost } from './blueskyPosts';
+import { toTrace } from './feedCards';
+import { fetchInTime } from './inTime';
 import {
   type LoadOptions,
   type Network,
@@ -23,7 +25,7 @@ export class BlueskyNetwork implements Network {
   readonly id = 'bluesky';
   readonly name = 'Bluesky';
 
-  private readonly agent = new AtpAgent({ service: SERVICE });
+  private readonly agent = new AtpAgent({ service: SERVICE, fetch: fetchInTime });
   private credentials: Credentials | null = null;
   private cursor: string | undefined;
 
@@ -56,20 +58,29 @@ export class BlueskyNetwork implements Network {
   }
 
   async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
-    if (restart) this.cursor = undefined;
+    let cursor = restart ? undefined : this.cursor;
+    const reviewed: Trace[] = [];
     for (;;) {
       const { data } = await this.run(() =>
         this.agent.getAuthorFeed({
           actor: this.agent.session?.did ?? '',
-          cursor: this.cursor,
+          cursor,
           limit: PAGE_SIZE,
         }),
       );
-      this.cursor = data.cursor;
-      const posts = data.feed
-        .map(toPost)
-        .filter(post => (includeReposts || !post.isRepost) && !isReviewed(post.key));
-      if (posts.length > 0 || !data.cursor) return { posts, hasMore: !!data.cursor };
+      cursor = data.cursor;
+      const loaded = data.feed.map(toPost);
+      const posts = loaded.filter(
+        ({ key, isRepost }) => (includeReposts || !isRepost) && !isReviewed(key),
+      );
+      reviewed.push(
+        ...loaded.filter(({ key, isRepost }) => !isRepost && isReviewed(key)).map(toTrace),
+      );
+      if (posts.length > 0 || !cursor) {
+        // Not before: after a problem, the pages already reviewed are read again.
+        this.cursor = cursor;
+        return { posts, reviewed, hasMore: !!cursor };
+      }
     }
   }
 

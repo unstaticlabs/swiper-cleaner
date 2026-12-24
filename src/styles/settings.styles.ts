@@ -3,6 +3,8 @@ import { theme } from './theme';
 
 const { colors, spacing, radius, layout, typography, opacity } = theme;
 
+const PICKER_WIDTH = Platform.select({ android: 144, default: 120 });
+
 export const styles = StyleSheet.create({
   account: {
     color: colors.textPrimary,
@@ -97,12 +99,13 @@ export const styles = StyleSheet.create({
   picker: {
     backgroundColor: colors.transparent,
     color: colors.textPrimary,
-    height: layout.headerHeight,
-    width: 120,
+    // Android cuts the text of a lower picker.
+    height: Platform.select({ android: layout.bigButtonHeight, default: layout.headerHeight }),
+    width: PICKER_WIDTH,
   },
   pickerContainer: {
     overflow: 'hidden',
-    width: 120,
+    width: PICKER_WIDTH,
   },
   pickerItem: {
     color: colors.textPrimary,

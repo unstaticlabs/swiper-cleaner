@@ -21,11 +21,15 @@ const TEXTS = [
   'New drawing on the wall of the studio',
   'Coffee first, then the whole day in the dark room',
   'I forgot how good this road is in winter',
-  'Who wants the recipe?',
+  'Thank you @bobstone for the light in this one',
   'Three weeks of work, finally done &amp; framed',
   'Back in Lisbon for a few days',
 ];
-const day = i => new Date(Date.now() - (i + 1) * 20 * 60 * 60 * 1000).toISOString();
+/** Each network calls the same people by other names. */
+const NAMES = { '@bobstone': '@bob.test' };
+const MINUTE = 60 * 1000;
+const day = (i, later = 0) =>
+  new Date(Date.now() - (i + 1) * 20 * 60 * MINUTE + later * MINUTE).toISOString();
 const picture = i => `${HOST}/picture/${i}.png`;
 
 /** A picture of one color, made here so nothing is downloaded. */
@@ -256,9 +260,19 @@ const bob = {
 };
 bob.avatar = picture('user2');
 
+const TEXTS_ON_BLUESKY = [
+  'Only here: the sketch that nobody liked',
+  'What are you all drawing this week?',
+  'The rain stopped just in time',
+];
+
 let feed = Array.from({ length: POSTS }, (_, i) => {
   const isRepost = i % 5 === 3;
+  // Like a tool that copies the posts of X, a little later. The others are only here.
+  const isCopy = i % 5 < 2;
   const by = isRepost ? bob : author;
+  const text = isCopy ? TEXTS[i % TEXTS.length] : TEXTS_ON_BLUESKY[i % TEXTS_ON_BLUESKY.length];
+  const media = isCopy ? i % 2 === 0 && `x${i}` : i % 2 && `b${i}`;
   const uri = `at://${by.did}/app.bsky.feed.post/3post${i}`;
   return {
     post: {
@@ -268,23 +282,23 @@ let feed = Array.from({ length: POSTS }, (_, i) => {
       author: by,
       record: {
         $type: 'app.bsky.feed.post',
-        text: TEXTS[(i + 3) % TEXTS.length].replace('&amp;', '&'),
-        createdAt: day(i),
+        text: text.replace('&amp;', '&').replace(/@\w+/g, name => NAMES[name]),
+        createdAt: day(i, 25),
       },
-      ...(i % 2 && {
+      ...(media && {
         embed: {
           $type: 'app.bsky.embed.images#view',
-          images: [{ thumb: picture(`b${i}`), fullsize: picture(`b${i}`), alt: '' }],
+          images: [{ thumb: picture(media), fullsize: picture(media), alt: '' }],
         },
       }),
       replyCount: i % 3,
       repostCount: i % 5,
       likeCount: (i * 7) % 60,
-      indexedAt: day(i),
+      indexedAt: day(i, 25),
       viewer: isRepost ? { repost: `at://${DID}/app.bsky.feed.repost/3repost${i}` } : {},
     },
     ...(isRepost && {
-      reason: { $type: 'app.bsky.feed.defs#reasonRepost', by: author, indexedAt: day(i) },
+      reason: { $type: 'app.bsky.feed.defs#reasonRepost', by: author, indexedAt: day(i, 25) },
     }),
   };
 });

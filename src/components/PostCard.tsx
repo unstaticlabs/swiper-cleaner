@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Image, Linking, Text, TouchableOpacity, View } from 'react-native';
 import { cardStyles } from '../styles/card.styles';
 import type { Author, EmbeddedPost, Post } from '../types/post';
+import { NetworkIcon } from './NetworkIcon';
 
 const DATE_FORMAT = {
   year: 'numeric',
@@ -48,7 +49,27 @@ const Embedded = ({ post }: { post: EmbeddedPost }) => (
   </View>
 );
 
-export const PostCard = memo(({ post }: { post: Post }) => (
+const Published = ({ post }: { post: Post }) => (
+  <View style={cardStyles.published}>
+    <NetworkIcon id={post.network} size={16} />
+    <TouchableOpacity
+      style={cardStyles.date}
+      accessibilityRole="link"
+      onPress={() => Linking.openURL(post.url)}>
+      <Text style={cardStyles.linkText}>
+        {post.createdAt
+          ? new Date(post.createdAt).toLocaleString(undefined, DATE_FORMAT)
+          : 'Open the post'}
+      </Text>
+    </TouchableOpacity>
+    <Text style={cardStyles.statText}>💬 {post.replies}</Text>
+    <Text style={cardStyles.statText}>🔁 {post.reposts}</Text>
+    <Text style={cardStyles.statText}>❤️ {post.likes}</Text>
+  </View>
+);
+
+/** Shows a post once, with what each network it is on says about it. */
+const Content = ({ post, copies }: { post: Post; copies: Post[] }) => (
   <View style={cardStyles.renderCardContainer}>
     {post.isRepost && <Text style={cardStyles.repostIndicator}>🔄 Repost</Text>}
     <View style={cardStyles.cardContent}>
@@ -73,21 +94,16 @@ export const PostCard = memo(({ post }: { post: Post }) => (
       </View>
 
       <View style={cardStyles.postFooter}>
-        <TouchableOpacity accessibilityRole="link" onPress={() => Linking.openURL(post.url)}>
-          <Text style={[cardStyles.dateText, cardStyles.linkText]}>
-            {post.createdAt
-              ? new Date(post.createdAt).toLocaleString(undefined, DATE_FORMAT)
-              : 'Open the post'}
-          </Text>
-        </TouchableOpacity>
-        <View style={cardStyles.statsContainer}>
-          <Text style={cardStyles.statText}>💬 {post.replies}</Text>
-          <Text style={cardStyles.statText}>🔁 {post.reposts}</Text>
-          <Text style={cardStyles.statText}>❤️ {post.likes}</Text>
-        </View>
+        {copies.map(copy => (
+          <Published key={copy.key} post={copy} />
+        ))}
       </View>
     </View>
   </View>
-));
+);
+
+export const PostCard = memo(({ copies }: { copies: Post[] }) =>
+  copies[0] ? <Content post={copies[0]} copies={copies} /> : null,
+);
 
 PostCard.displayName = 'PostCard';

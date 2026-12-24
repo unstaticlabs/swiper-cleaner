@@ -1,6 +1,9 @@
-import type { Post } from '../types/post';
+import type { NetworkId, Post, Trace } from '../types/post';
 
-export type NetworkId = 'bluesky' | 'x';
+export type { NetworkId };
+
+/** The handles of the connected accounts. */
+export type Accounts = Partial<Record<NetworkId, string>>;
 
 export type LoadOptions = {
   /** Start again from the newest post. */
@@ -9,7 +12,12 @@ export type LoadOptions = {
   isReviewed: (key: string) => boolean;
 };
 
-export type LoadedPosts = { posts: Post[]; hasMore: boolean };
+export type LoadedPosts = {
+  posts: Post[];
+  /** The posts left out because they are already reviewed. */
+  reviewed: Trace[];
+  hasMore: boolean;
+};
 
 /** A repost just made: the key of its card, and what the network needs to remove it. */
 export type Repost = { key: string; repostId?: string };
@@ -52,6 +60,16 @@ export const unreachable = (network: string) =>
     'blocked',
     `${network} can't be reached. Check your connection or try again later.`,
   );
+
+/** Says each message once, and names together the networks that can't be reached. */
+export const joinMessages = (networks: Network[], errors: NetworkError[]) => {
+  const messages = new Set(errors.map(({ message }) => message));
+  const down = networks
+    .map(({ name }) => name)
+    .filter(name => messages.delete(unreachable(name).message));
+  const together = down.length > 0 ? [unreachable(down.join(' and ')).message] : [];
+  return [...together, ...messages].join('\n');
+};
 
 /** Says that the earlier repost can't be brought back when the new one fails. */
 export const notRepostedAgain = (error: unknown) => {
