@@ -2,9 +2,10 @@ import { AtpAgent } from '@atproto/api';
 import { XRPCError, XRPCInvalidResponseError } from '@atproto/xrpc';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { OLD_APP_PASSWORD_KEY, SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
-import type { Post } from '../types/post';
+import type { Post, Trace } from '../types/post';
 import { toPost } from './blueskyPosts';
-import { fetchInTime } from './fetchInTime';
+import { toTrace } from './feedCards';
+import { fetchInTime } from './inTime';
 import {
   type LoadOptions,
   type Network,
@@ -58,6 +59,7 @@ export class BlueskyNetwork implements Network {
 
   async loadPosts({ restart, includeReposts, isReviewed }: LoadOptions) {
     if (restart) this.cursor = undefined;
+    const reviewed: Trace[] = [];
     for (;;) {
       const { data } = await this.run(() =>
         this.agent.getAuthorFeed({
@@ -67,10 +69,14 @@ export class BlueskyNetwork implements Network {
         }),
       );
       this.cursor = data.cursor;
-      const posts = data.feed
-        .map(toPost)
-        .filter(post => (includeReposts || !post.isRepost) && !isReviewed(post.key));
-      if (posts.length > 0 || !data.cursor) return { posts, hasMore: !!data.cursor };
+      const loaded = data.feed.map(toPost);
+      const posts = loaded.filter(
+        ({ key, isRepost }) => (includeReposts || !isRepost) && !isReviewed(key),
+      );
+      reviewed.push(
+        ...loaded.filter(({ key, isRepost }) => !isRepost && isReviewed(key)).map(toTrace),
+      );
+      if (posts.length > 0 || !data.cursor) return { posts, reviewed, hasMore: !!data.cursor };
     }
   }
 

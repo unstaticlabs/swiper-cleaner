@@ -70,7 +70,7 @@ X only gives access to your 3,200 most recent posts, and allows 50 deletions and
 
 ## Posts on Both Networks
 
-A post and its copy on the other network share a card when they have the same text and were published less than 12 hours apart, or less than 2 hours apart when a name or a link differs. When several posts could be the copy, each keeps its own card.
+A post and its copy on the other network share a card when they have the same text and were published less than 12 hours apart, or less than 2 hours apart when a name or a link differs. Either both have pictures or neither has. When several posts could be the copy, each keeps its own card. Answers, quotes and reposts always keep their own.
 
 ## Trying the App Without an Account
 

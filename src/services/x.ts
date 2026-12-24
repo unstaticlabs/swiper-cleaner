@@ -8,8 +8,9 @@ import {
   type TokenResponse,
 } from 'expo-auth-session';
 import { SECRET_KEYS, STORAGE_KEYS } from '../constants/storage';
-import type { Post } from '../types/post';
-import { fetchInTime } from './fetchInTime';
+import type { Post, Trace } from '../types/post';
+import { toTrace } from './feedCards';
+import { fetchInTime, inTime } from './inTime';
 import {
   type LoadOptions,
   type Network,
@@ -123,9 +124,11 @@ export class XNetwork implements Network {
     await secrets.removeItem(SECRET_KEYS.X_SESSION);
     if (!session) return;
     // The account is already disconnected here, so X being unreachable changes nothing.
-    await revokeAsync(
-      { clientId: session.clientId, token: session.refreshToken ?? session.accessToken },
-      endpoints,
+    await inTime(
+      revokeAsync(
+        { clientId: session.clientId, token: session.refreshToken ?? session.accessToken },
+        endpoints,
+      ),
     ).catch(() => undefined);
   }
 
@@ -133,26 +136,33 @@ export class XNetwork implements Network {
     const storageKey = STORAGE_KEYS.X_SEEN_PREFIX + (this.session?.userId ?? '');
     // Reposts are loaded once even when they are not shown, so the list of posts has no holes.
     const isDone = (key: string) => isReviewed(key) || (!includeReposts && isRepostKey(key));
+    const reviewed: Trace[] = [];
     if (restart) {
       const stored = await AsyncStorage.getItem(storageKey);
       this.seen = stored ? (JSON.parse(stored) as SeenPost[]) : [];
       this.position = undefined;
+      for (const { key, postedAt, words } of this.seen) {
+        if (words && isReviewed(key)) reviewed.push({ network: this.id, key, postedAt, words });
+      }
     }
 
     for (;;) {
       const range = nextRange(this.seen, isDone, this.position);
-      if (!range) return { posts: [], hasMore: false };
+      if (!range) return { posts: [], reviewed, hasMore: false };
 
       const { entries, hasMore } = await this.fetchPosts(range);
-      const page = entries.map(({ id, post }) => ({ id, key: post.key }));
+      const page = entries.map(({ id, post }) => {
+        const { key, postedAt, words } = toTrace(post);
+        return { id, key, postedAt, words: post.isRepost ? '' : words };
+      });
       this.seen = mergeSeen(this.seen, range, page, hasMore);
       await AsyncStorage.setItem(storageKey, JSON.stringify(this.seen));
 
       this.position = page.at(-1)?.id ?? range.until ?? range.since;
-      if (this.position === undefined) return { posts: [], hasMore: false };
+      if (this.position === undefined) return { posts: [], reviewed, hasMore: false };
 
       const posts = entries.map(({ post }) => post).filter(post => !isDone(post.key));
-      if (posts.length > 0) return { posts, hasMore: true };
+      if (posts.length > 0) return { posts, reviewed, hasMore: true };
     }
   }
 
@@ -223,11 +233,11 @@ export class XNetwork implements Network {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (response.ok) return (await response.json()) as T;
     } catch {
       throw unreachable(this.name);
     }
 
-    if (response.ok) return (await response.json()) as T;
     // Already deleted from somewhere else.
     if (response.status === 404 && method === 'DELETE') return {} as T;
     if (response.status === 401 && !isRetry) {
@@ -285,7 +295,7 @@ export class XNetwork implements Network {
     answer: Promise<TokenResponse>,
     onRefused: (refusal: TokenError) => NetworkError,
   ) {
-    const tokens = await answer.catch(error => {
+    const tokens = await inTime(answer).catch(error => {
       throw error instanceof TokenError ? onRefused(error) : unreachable(this.name);
     });
     if (!tokens.accessToken) throw unreachable(this.name);

@@ -36,6 +36,17 @@ export type Post = EmbeddedPost & {
   reposts: number;
   likes: number;
   isRepost: boolean;
+  /** Answers or quotes another post, even one that is no longer there. */
+  isReaction: boolean;
+};
+
+/** What is remembered of a post to tell which one another post is the copy of. */
+export type Trace = {
+  network: NetworkId;
+  key: string;
+  postedAt: number;
+  /** Stands for its text without names and links. Empty when nothing is left. */
+  words: string;
 };
 
 /** What is reviewed at once: a post, with its copy on the other network when it has one. */

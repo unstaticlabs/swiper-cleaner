@@ -6,6 +6,9 @@
 export type SeenPost = {
   id: string;
   key: string;
+  postedAt: number;
+  /** As in `Trace`. Empty for a repost. */
+  words: string;
   /** There may be older posts, not seen yet, before the next one in the list. */
   gap: boolean;
 };
@@ -46,7 +49,7 @@ export function nextRange(
 export function mergeSeen(
   seen: SeenPost[],
   range: Range,
-  page: Array<{ id: string; key: string }>,
+  page: Array<Omit<SeenPost, 'gap'>>,
   hasMore: boolean,
 ): SeenPost[] {
   const { since, until } = range;

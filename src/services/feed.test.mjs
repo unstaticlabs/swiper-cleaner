@@ -8,6 +8,7 @@ registerHooks({
     next(name.startsWith('./') && !/\.\w+$/.test(name) ? `${name}.ts` : name, context),
 });
 const { Feed } = await import('./feed.ts');
+const { toTrace } = await import('./feedCards.ts');
 const { joinMessages, NetworkError, rateLimited, unreachable } = await import('./network.ts');
 
 const HOUR = 60 * 60 * 1000;
@@ -21,19 +22,27 @@ const post = (network, hours, text, changes = {}) => ({
   text,
   images: [],
   isRepost: false,
+  isReaction: false,
   ...changes,
 });
 
 /** A network that gives its posts a few at a time. */
 const networkOf = (id, posts, pageSize = 2) => {
-  const network = { id, requests: 0, error: null };
+  const network = { id, requests: 0, error: null, failsAfter: 0 };
   let at = 0;
-  network.loadPosts = async ({ restart }) => {
+  network.loadPosts = async ({ restart, isReviewed }) => {
     network.requests++;
-    if (network.error) throw network.error;
+    if (network.error && at >= network.failsAfter) throw network.error;
     if (restart) at = 0;
-    at += pageSize;
-    return { posts: posts.slice(at - pageSize, at), hasMore: at < posts.length };
+    const reviewed = [];
+    for (;;) {
+      const page = posts.slice(at, at + pageSize);
+      at += pageSize;
+      const hasMore = at < posts.length;
+      const left = page.filter(({ key }) => !isReviewed(key));
+      reviewed.push(...page.filter(({ key }) => isReviewed(key)).map(toTrace));
+      if (left.length > 0 || !hasMore) return { posts: left, reviewed, hasMore };
+    }
   };
   return network;
 };
@@ -41,16 +50,17 @@ const networkOf = (id, posts, pageSize = 2) => {
 const options = { retry: false, includeReposts: true, isReviewed: () => false };
 const keys = cards => cards.map(({ copies }) => copies.map(({ key }) => key).join('+'));
 
-const readAll = async feed => {
+const readAll = async (feed, reviewed = []) => {
+  const isReviewed = key => reviewed.includes(key);
   const cards = [];
   for (;;) {
-    const loaded = await feed.load(options);
+    const loaded = await feed.load({ ...options, isReviewed });
     cards.push(...keys(loaded.cards));
     if (!loaded.hasMore) return cards;
   }
 };
-const cardsOf = (x, bluesky) =>
-  readAll(new Feed([networkOf('x', x), networkOf('bluesky', bluesky)]));
+const cardsOf = (x, bluesky, reviewed) =>
+  readAll(new Feed([networkOf('x', x), networkOf('bluesky', bluesky)]), reviewed);
 
 test('mixes both networks from the newest to the oldest', async () => {
   const x = [1, 30, 90, 200, 201].map(hours => post('x', hours, `X ${hours}`));
@@ -104,6 +114,36 @@ test('keeps apart posts that only look alike', async () => {
   await apart(post('x', 1, 'Hi', { images: ['a'] }), post('bluesky', 1.1, 'Hi'));
   await apart(post('x', 1, 'Hi', { isRepost: true }), post('bluesky', 1.1, 'Hi'));
   await apart(post('x', 1, 'Hi'), post('bluesky', 14, 'Hi'));
+  await apart(post('x', 1, 'Price today: 4.99'), post('bluesky', 1.1, 'Price today: 9.99'));
+  await apart(post('x', 1, 'Live in 1.5 hours'), post('bluesky', 1.1, 'Live in 2.5 hours'));
+  // The card shows the pictures of X only.
+  await apart(
+    post('x', 1, 'Hi', { images: ['a'] }),
+    post('bluesky', 1.1, 'Hi', { images: ['a', 'b'] }),
+  );
+  await apart(post('x', 1, 'Hi', { isReaction: true }), post('bluesky', 1.1, 'Hi'));
+  await apart(post('x', 1, 'Hi'), post('bluesky', 1.1, 'Hi', { isReaction: true }));
+});
+
+// The copy of the post of 11 hours ago comes just after another post with the same words.
+const twice = [post('x', 2.1, 'Good morning'), post('x', 11, 'Good morning')];
+const copyOfOld = [post('bluesky', 2, 'Good morning')];
+
+test('does not take the copy of a post already reviewed for the copy of another', async () => {
+  assert.deepEqual(await cardsOf(twice, copyOfOld), ['bluesky2', 'x2.1', 'x11']);
+  assert.deepEqual(await cardsOf(twice, copyOfOld, ['x11']), ['bluesky2', 'x2.1']);
+  const [x, ...copies] = [post('x', 2, 'Hi'), post('bluesky', 2.1, 'Hi'), post('bluesky', 9, 'Hi')];
+  assert.deepEqual(await cardsOf([x], copies, ['bluesky9']), ['x2', 'bluesky2.1']);
+});
+
+test('shares no card while a network may still have another candidate', async () => {
+  const x = networkOf('x', twice, 1);
+  x.error = new NetworkError('blocked', 'No credits left.');
+  x.failsAfter = 1;
+  const feed = new Feed([x, networkOf('bluesky', copyOfOld)]);
+  const { cards, problems } = await feed.load(options);
+  assert.deepEqual(keys(cards), ['bluesky2', 'x2.1']);
+  assert.ok(problems.x);
 });
 
 test('goes on with one network when the other has a problem, and asks it again on demand', async () => {
@@ -164,13 +204,15 @@ test('shows every post once, in order, whatever the pages and the copies', async
       networkOf('x', x, 1 + random(9)),
       networkOf('bluesky', bluesky, 1 + random(9)),
     ]);
+    const reviewed = new Set([...x, ...bluesky].map(({ key }) => key).filter(() => !random(4)));
+    const isReviewed = key => reviewed.has(key);
     const cards = [];
     for (let loaded = { hasMore: true }; loaded.hasMore; ) {
-      loaded = await feed.load(options);
+      loaded = await feed.load({ ...options, isReviewed });
       cards.push(...loaded.cards);
     }
     const shown = cards.flatMap(({ copies }) => copies);
-    assert.equal(shown.length, x.length + bluesky.length);
+    assert.equal(shown.length, x.length + bluesky.length - reviewed.size);
     assert.equal(new Set(shown).size, shown.length);
     const times = cards.map(({ copies }) => Math.max(...copies.map(({ postedAt }) => postedAt)));
     assert.deepEqual(
@@ -184,7 +226,8 @@ test('shows every post once, in order, whatever the pages and the copies', async
     const pairs = cards.filter(({ copies }) => copies.length > 1);
     const expected = x.filter(a => {
       const [b, ...others] = bluesky.filter(other => isPossible(a, other));
-      return b && !others.length && x.filter(other => isPossible(other, b)).length === 1;
+      if (!b || others.length || isReviewed(a.key) || isReviewed(b.key)) return false;
+      return x.filter(other => isPossible(other, b)).length === 1;
     });
     assert.deepEqual(new Set(pairs.map(({ copies }) => copies[0])), new Set(expected));
   }

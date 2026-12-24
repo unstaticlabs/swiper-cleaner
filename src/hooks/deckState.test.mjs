@@ -123,7 +123,10 @@ test('still deletes the earlier reposts where the new repost failed', () => {
   assert.deepEqual(keys(back.toDelete), ['r1']);
 });
 
-test('does not bring back a card that is already waiting', () => {
+test('does not bring back what the review already shows again', () => {
   const deck = deckOf(onBoth);
   assert.deepEqual(keys(missRepost(deck, onBoth, onBoth.copies, []).cards), ['a A']);
+  // The repost worked on X, so only the other copy is back.
+  const half = deckOf(card(post('A', 'bluesky')));
+  assert.deepEqual(keys(missRepost(half, onBoth, [onBoth.copies[1]], []).cards), ['A']);
 });

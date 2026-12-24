@@ -119,6 +119,8 @@ export function toPosts({ data = [], includes = {} }: XTimelinePage) {
         reposts: source.public_metrics?.repost_count ?? source.public_metrics?.retweet_count ?? 0,
         likes: source.public_metrics?.like_count ?? 0,
         isRepost: !!repeated,
+        // An answer starts with the name of the one it answers.
+        isReaction: !!reference(source, 'quoted', 'replied_to') || content.text.startsWith('@'),
       },
     };
   });

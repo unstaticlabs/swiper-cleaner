@@ -101,23 +101,25 @@ export function followRepost(deck: DeckState, post: Post, { key, repostId }: Rep
  * and the earlier reposts that were waiting to be deleted there.
  */
 export function missRepost(deck: DeckState, card: Card, missed: Post[], unqueued: Card[]) {
-  const isMissed = (post: Post) => missed.some(({ network }) => network === post.network);
-  // When the review started again meanwhile, the card is already back.
-  const isBack = deck.cards.slice(deck.decisions.length).some(({ id }) => id === card.id);
-  const [back] = isBack ? [] : keepPosts([card], isMissed);
-  let next = back ? showLater(deck, back) : deck;
+  // When the review started again meanwhile, some posts are already back.
+  const next = deck.cards.slice(deck.decisions.length);
+  const waiting = new Set(next.flatMap(({ copies }) => copies.map(({ key }) => key)));
+  const isMissed = (post: Post) =>
+    !waiting.has(post.key) && missed.some(({ network }) => network === post.network);
+  const [back] = keepPosts([card], isMissed);
+  let result = back ? showLater(deck, back) : deck;
   for (const { id, copies } of keepPosts(unqueued, isMissed)) {
-    const queued = next.toDelete.find(other => other.id === id);
-    next = {
-      ...next,
+    const queued = result.toDelete.find(other => other.id === id);
+    result = {
+      ...result,
       toDelete: queued
-        ? next.toDelete.map(other =>
+        ? result.toDelete.map(other =>
             other === queued ? { id, copies: [...other.copies, ...copies] } : other,
           )
-        : [...next.toDelete, { id, copies }],
+        : [...result.toDelete, { id, copies }],
     };
   }
-  return next;
+  return result;
 }
 
 /** Brings the last card back. */

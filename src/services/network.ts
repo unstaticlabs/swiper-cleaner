@@ -1,4 +1,4 @@
-import type { NetworkId, Post } from '../types/post';
+import type { NetworkId, Post, Trace } from '../types/post';
 
 export type { NetworkId };
 
@@ -12,7 +12,12 @@ export type LoadOptions = {
   isReviewed: (key: string) => boolean;
 };
 
-export type LoadedPosts = { posts: Post[]; hasMore: boolean };
+export type LoadedPosts = {
+  posts: Post[];
+  /** The posts left out because they are already reviewed. */
+  reviewed: Trace[];
+  hasMore: boolean;
+};
 
 /** A repost just made: the key of its card, and what the network needs to remove it. */
 export type Repost = { key: string; repostId?: string };

@@ -72,20 +72,24 @@ export function useDeck({ networks, accounts, includeReposts, round, review }: D
   const lastLoad = useRef(Promise.resolve());
   const load = useCallback(
     ({ restart = false, retry = false } = {}) => {
+      setIsLoading(true);
+      if (restart || retry) setProblems({});
+      if (restart) {
+        feed.current = new Feed(networks);
+        update(clearCards);
+      }
+      const asked = feed.current;
       const run = async () => {
-        setIsLoading(true);
-        if (retry) setProblems({});
-        if (restart) {
-          feed.current = new Feed(networks);
-          update(clearCards);
-        }
-        const loaded = await feed.current.load({
+        // The review may start again while a network answers.
+        if (asked !== feed.current) return;
+        const loaded = await asked.load({
           retry,
           includeReposts,
           isReviewed: key =>
             isReviewed(key) ||
             latest.current.toDelete.some(({ copies }) => copies.some(post => post.key === key)),
         });
+        if (asked !== feed.current) return;
         update(shown => addCards(shown, loaded.cards));
         setHasMore(loaded.hasMore);
         setProblems(loaded.problems);
@@ -132,6 +136,7 @@ export function useDeck({ networks, accounts, includeReposts, round, review }: D
       if (decision !== 'repost') return;
 
       setReposting(count => count + 1);
+      const asked = connected.current;
       const failures: Failure[] = [];
       await Promise.all(
         card.copies.map(async post => {
@@ -144,13 +149,17 @@ export function useDeck({ networks, accounts, includeReposts, round, review }: D
           }
         }),
       );
-      if (failures.length > 0) {
-        const missed = failures.map(({ post }) => post);
+      // An account disconnected meanwhile has no card to bring back.
+      const missed = failures.filter(
+        ({ post: { network } }) => connected.current[network] === asked[network],
+      );
+      if (missed.length > 0) {
+        const posts = missed.map(({ post }) => post);
         const unqueued = earlierReposts(before, card);
-        update(shown => missRepost(shown, card, missed, unqueued));
+        update(shown => missRepost(shown, card, posts, unqueued));
         Alert.alert(
-          `This post is not reposted on ${namesOf(networks, failures)}`,
-          messagesOf(networks, failures),
+          `This post is not reposted on ${namesOf(networks, missed)}`,
+          messagesOf(networks, missed),
         );
       }
       setReposting(count => count - 1);

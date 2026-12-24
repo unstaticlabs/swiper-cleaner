@@ -60,7 +60,12 @@ export function toPost({ post, reason, reply }: AppBskyFeedDefs.FeedViewPost): P
   const isRepost = reason?.$type === 'app.bsky.feed.defs#reasonRepost';
   const { indexedAt } = isRepost ? (reason as AppBskyFeedDefs.ReasonRepost) : post;
   const repostId = post.viewer?.repost;
-  const record = post.record as { text?: string; createdAt?: string };
+  const record = post.record as {
+    text?: string;
+    createdAt?: string;
+    reply?: unknown;
+    embed?: { $type?: string };
+  };
   const createdAt = record.createdAt ?? post.indexedAt;
   const parent = toEmbedded(reply?.parent);
   const root = toEmbedded(reply?.root);
@@ -87,5 +92,6 @@ export function toPost({ post, reason, reply }: AppBskyFeedDefs.FeedViewPost): P
     reposts: post.repostCount ?? 0,
     likes: post.likeCount ?? 0,
     isRepost,
+    isReaction: !!record.reply || !!record.embed?.$type?.startsWith('app.bsky.embed.record'),
   };
 }
