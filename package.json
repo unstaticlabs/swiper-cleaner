@@ -54,5 +54,8 @@
     "eslint-plugin-react-native": "^5.0.0",
     "prettier": "^3.4.2"
   },
-  "private": true
+  "private": true,
+  "resolutions": {
+    "**/@expo/fingerprint/minimatch": "^11.0.8"
+  }
 }
