@@ -55,6 +55,7 @@
   },
   "private": true,
   "resolutions": {
-    "**/@expo/fingerprint/minimatch": "^11.0.8"
+    "**/@expo/fingerprint/minimatch": "^11.0.8",
+    "zod": "^4.6.6"
   }
 }
